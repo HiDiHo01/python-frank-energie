@@ -15,7 +15,7 @@ from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from functools import partial
 from statistics import mean
-from typing import Any, TypedDict, cast, overload
+from typing import Any, TypedDict, cast
 from zoneinfo import ZoneInfo
 
 import jwt
@@ -24,8 +24,20 @@ from jwt.exceptions import InvalidTokenError
 from pydantic import BaseModel, EmailStr
 
 from ._authentication import DEFAULT_TOKEN_RENEWAL_MARGIN, extract_token_payload, token_needs_renewal
+from ._enode_models import (
+    ChargeSettings,
+    ChargeState,
+    EnodeCharger,
+    EnodeChargers,
+    EnodeVehicle,
+    EnodeVehicles,
+    Intervention,
+    VehicleInformation,
+    VehicleIntervention,
+)
+from ._model_support import _UTC_SUFFIX, DictLikeMixin, _parse_datetime, _parse_iso_datetime, _safe_float
+from .domain import PowerDeliveryState as PowerDeliveryState
 from .domain import (
-    PowerDeliveryState,
     ServiceStatus,
     SessionStatus,
     SmartBatteryActivityStatus,
@@ -47,12 +59,28 @@ except ImportError:
     # Fallback to absolute import if relative import fails
     from python_frank_energie.time_periods import TimePeriod
 
+# Preserve the qualified class names used by pickles from either release.
+for _model in (
+    DictLikeMixin,
+    ChargeSettings,
+    ChargeState,
+    EnodeCharger,
+    EnodeChargers,
+    EnodeVehicle,
+    EnodeVehicles,
+    Intervention,
+    VehicleInformation,
+    VehicleIntervention,
+):
+    _model.__module__ = __name__
+del _model
+
+
 _LOGGER: logging.Logger = logging.getLogger(__name__)
 
 DEFAULT_ROUND = 6
 FETCH_TOMORROW_HOUR_UTC = 11
 LOCAL_TZ = ZoneInfo("Europe/Amsterdam")
-_UTC_SUFFIX = "+00:00"  # Replaces trailing 'Z' in ISO-8601 UTC timestamps from the API
 _INVALID_MONTH_INSIGHTS_READING_DATE = "Invalid MonthInsights lastMeterReadingDate"
 _ERROR_NO_MARKET_PRICES = "No marketprices found"
 _MONTH_INSIGHTS_PERIOD_PATTERN = re.compile(r"(?!0000)\d{4}-(?:0[1-9]|1[0-2])", re.ASCII)
@@ -110,60 +138,6 @@ _MISSING_BATTERY_STATUS = object()
 _LOGGED_BATTERY_STATUS_DIAGNOSTICS: set[str] = set()
 
 
-@overload
-def _safe_float(val: Any, precision: int | None = None, *, default: float) -> float: ...
-@overload
-def _safe_float(val: Any, precision: int | None = None, *, default: None = None) -> float | None: ...
-def _safe_float(val: Any, precision: int | None = None, default: float | None = None) -> float | None:
-    """Safely convert a value to float, handling NaNs, Infs and optional rounding."""
-    if val is None or val == "":
-        return default
-    try:
-        f_val = float(val)
-        if math.isnan(f_val) or math.isinf(f_val):
-            return default
-        return round(f_val, precision) if precision is not None else f_val
-    except (TypeError, ValueError):
-        return default
-
-
-def _parse_iso_datetime(value: str | datetime | None, field_name: str = "datetime") -> datetime | None:
-    """Parse an ISO-8601 datetime string (or passthrough an existing datetime) to a UTC-aware datetime.
-
-    Python's ``datetime.fromisoformat`` accepts ``+00:00`` but rejects the
-    trailing ``Z`` that the Frank Energie API commonly returns (e.g.
-    ``2024-01-01T12:00:00Z``).  This helper normalises that suffix before
-    parsing so valid timestamps are never silently dropped.
-
-    Date-only strings (e.g. ``"2026-06-01"``) produce naive datetimes;
-    these are pinned to UTC via ``replace(tzinfo=UTC)`` so that downstream
-    comparisons against timezone-aware ``Price.date_from`` values do not raise
-    ``TypeError``.
-
-    Args:
-        value: A raw ISO-8601 string, an existing ``datetime`` object, or None.
-        field_name: Name used in warning messages to identify the field.
-
-    Returns:
-        A UTC-aware ``datetime`` object, or ``None`` when the input is empty or
-        cannot be parsed.
-    """
-    if value is None or value == "":
-        return None
-    if isinstance(value, datetime):
-        parsed = value
-    else:
-        try:
-            parsed = datetime.fromisoformat(str(value).replace("Z", _UTC_SUFFIX))
-        except ValueError:
-            _LOGGER.warning("Invalid %s format: %s", field_name, value)
-            return None
-    # Ensure the result is always timezone-aware (UTC)
-    if parsed.tzinfo is None or parsed.tzinfo.utcoffset(parsed) is None:
-        return parsed.replace(tzinfo=UTC)
-    return parsed.astimezone(UTC)
-
-
 def parse_date(value: Any) -> date | None:
     """Parse a date from various formats.
 
@@ -186,32 +160,6 @@ def parse_date(value: Any) -> date | None:
         except (ValueError, TypeError, IndexError):
             return None
     return None
-
-
-class DictLikeMixin:
-    """Mixin to allow dataclasses to be accessed like dictionaries for backwards compatibility."""
-
-    def _normalize_key(self, key: str) -> str:
-        """Normalize incoming keys to the attribute naming convention (snake_case)."""
-        return "".join(["_" + c.lower() if c.isupper() else c for c in key]).lstrip("_")
-
-    def __getitem__(self, key: str) -> Any:
-        snake_key = self._normalize_key(key)
-        if hasattr(self, snake_key):
-            return getattr(self, snake_key)
-        if hasattr(self, key):
-            return getattr(self, key)
-        raise KeyError(key)
-
-    def get(self, key: str, default: Any = None) -> Any:
-        try:
-            return self[key]
-        except KeyError:
-            return default
-
-    def __contains__(self, key: str) -> bool:
-        snake_key = self._normalize_key(key)
-        return hasattr(self, snake_key) or hasattr(self, key)
 
 
 def _as_str(value: object) -> str | None:
@@ -2771,283 +2719,6 @@ class MonthSummary:
 
 
 @dataclass
-class ChargeSettings(DictLikeMixin):
-    """Represents the charge settings for an enode charger."""
-
-    calculated_deadline: datetime | None
-    capacity: float
-    deadline: datetime | None
-    hour_friday: int
-    hour_monday: int
-    hour_saturday: int
-    hour_sunday: int
-    hour_thursday: int
-    hour_tuesday: int
-    hour_wednesday: int
-    id: str
-    is_smart_charging_enabled: bool
-    is_solar_charging_enabled: bool
-    max_charge_limit: int
-    min_charge_limit: int
-    initial_charge: float = 0.0  # EnodeChargers
-    initial_charge_timestamp: datetime | None = None  # EnodeChargers
-
-    @classmethod
-    def from_dict(cls, data: dict) -> ChargeSettings:
-        calculated_deadline = _parse_datetime(data.get("calculatedDeadline"))
-
-        return cls(
-            calculated_deadline=calculated_deadline,
-            capacity=data.get("capacity", 0.0),
-            deadline=_parse_datetime(data.get("deadline")),
-            hour_friday=data["hourFriday"],
-            hour_monday=data["hourMonday"],
-            hour_saturday=data["hourSaturday"],
-            hour_sunday=data["hourSunday"],
-            hour_thursday=data["hourThursday"],
-            hour_tuesday=data["hourTuesday"],
-            hour_wednesday=data["hourWednesday"],
-            id=data["id"],
-            initial_charge=data.get("initialCharge", 0.0),
-            initial_charge_timestamp=_parse_datetime(data.get("initialChargeTimestamp")),
-            is_smart_charging_enabled=data["isSmartChargingEnabled"],
-            is_solar_charging_enabled=data.get("isSolarChargingEnabled", False),
-            max_charge_limit=data["maxChargeLimit"],
-            min_charge_limit=data["minChargeLimit"],
-        )
-
-
-@dataclass
-class ChargeState(DictLikeMixin):
-    """Represents the charge state for an enode charger.
-
-    Several fields (battery_capacity, battery_level, charge_limit, range) are
-    nullable because the Frank Energie API returns None for these when no
-    vehicle is attached to the charger.
-    """
-
-    battery_capacity: float | None
-    battery_level: int | None
-    charge_limit: int | None
-    charge_rate: float | None
-    charge_time_remaining: int | None
-    is_charging: bool
-    is_fully_charged: bool | None
-    is_plugged_in: bool
-    last_updated: datetime | None
-    power_delivery_state: PowerDeliveryState
-    range: int | None
-
-    @classmethod
-    def from_dict(cls, data: dict) -> ChargeState:
-        """
-        Create a ChargeState instance from a dictionary.
-
-        Args:
-            data: Dictionary containing charge state information.
-
-        Returns:
-            ChargeState: Parsed ChargeState instance.
-
-        Raises:
-            ValueError: If required fields are missing or invalid.
-        """
-        if not isinstance(data, dict):
-            raise ValueError("Expected data to be a dictionary.")
-
-        # Convert timestamp to timezone-aware datetime
-        last_updated_raw = data.get("lastUpdated")
-        last_updated = _parse_iso_datetime(last_updated_raw, "lastUpdated")
-
-        raw_battery_capacity = data.get("batteryCapacity")
-        raw_battery_level = data.get("batteryLevel")
-        raw_charge_limit = data.get("chargeLimit")
-        raw_range = data.get("range")
-        raw_is_fully_charged = data.get("isFullyCharged")
-
-        return cls(
-            battery_capacity=_safe_float(raw_battery_capacity) if raw_battery_capacity is not None else None,
-            battery_level=int(raw_battery_level) if raw_battery_level is not None else None,
-            charge_limit=int(raw_charge_limit) if raw_charge_limit is not None else None,
-            charge_rate=_safe_float(data.get("chargeRate")),
-            charge_time_remaining=(
-                int(data["chargeTimeRemaining"]) if data.get("chargeTimeRemaining") is not None else None
-            ),
-            is_charging=bool(data["isCharging"]),
-            is_fully_charged=bool(raw_is_fully_charged) if raw_is_fully_charged is not None else None,
-            is_plugged_in=bool(data["isPluggedIn"]),
-            last_updated=last_updated,
-            power_delivery_state=(
-                PowerDeliveryState(data["powerDeliveryState"])
-                if data.get("powerDeliveryState")
-                else PowerDeliveryState.UNKNOWN
-            ),
-            range=int(raw_range) if raw_range is not None else None,
-        )
-
-
-@dataclass
-class VehicleInformation(DictLikeMixin):
-    brand: str
-    model: str
-    vin: str
-    year: int
-
-    @classmethod
-    def from_dict(cls, data: dict) -> VehicleInformation:
-        return cls(
-            brand=data["brand"],
-            model=data["model"],
-            vin=data["vin"],
-            year=data["year"],
-        )
-
-
-@dataclass
-class VehicleIntervention(DictLikeMixin):
-    title: str
-    description: str
-
-    @classmethod
-    def from_dict(cls, data: dict) -> VehicleIntervention:
-        return cls(
-            title=data["title"],
-            description=data["description"],
-        )
-
-
-@dataclass
-class Intervention:
-    """Represents an intervention for an enode charger."""
-
-    description: str
-    title: str
-
-    @classmethod
-    def from_dict(cls, data: dict) -> Intervention:
-        return cls(
-            title=data["title"],
-            description=data["description"],
-        )
-
-
-@dataclass
-class EnodeVehicle(DictLikeMixin):
-    """Represents a single enode vehicle."""
-
-    id: str
-    can_smart_charge: bool
-    charge_settings: ChargeSettings
-    charge_state: ChargeState
-    information: VehicleInformation
-    interventions: list[VehicleIntervention]
-    is_reachable: bool
-    last_seen: datetime | None
-
-    @classmethod
-    def from_dict(cls, data: dict[str, object]) -> EnodeVehicle:
-        charge_settings_raw = data["chargeSettings"]
-        charge_state_raw = data["chargeState"]
-        information_raw = data["information"]
-        interventions_raw = data.get("interventions", [])
-        last_seen_raw = data.get("lastSeen")
-
-        return cls(
-            id=str(data["id"]),
-            can_smart_charge=bool(data["canSmartCharge"]),
-            charge_settings=ChargeSettings.from_dict(
-                charge_settings_raw if isinstance(charge_settings_raw, dict) else {}
-            ),
-            charge_state=ChargeState.from_dict(charge_state_raw if isinstance(charge_state_raw, dict) else {}),
-            information=VehicleInformation.from_dict(information_raw if isinstance(information_raw, dict) else {}),
-            interventions=(
-                [VehicleIntervention.from_dict(i) for i in interventions_raw if isinstance(i, dict)]
-                if isinstance(interventions_raw, list)
-                else []
-            ),
-            is_reachable=bool(data["isReachable"]),
-            last_seen=_parse_datetime(last_seen_raw) if isinstance(last_seen_raw, (str, type(None))) else None,
-        )
-
-
-@dataclass
-class EnodeVehicles:
-    """Represents a collection of enode vehicles."""
-
-    """This class holds a list of EnodeVehicle instances."""
-    vehicles: list[EnodeVehicle]
-
-    @classmethod
-    def from_dict(cls, data: dict[str, object]) -> EnodeVehicles:
-        inner = data.get("data")
-        vehicle_dicts = inner.get("enodeVehicles", []) if isinstance(inner, dict) else []
-        vehicles = [EnodeVehicle.from_dict(v) for v in vehicle_dicts if isinstance(v, dict)]
-        return cls(vehicles=vehicles)
-
-
-@dataclass
-class EnodeCharger:
-    """Represents a single enode charger with relevant information."""
-
-    can_smart_charge: bool
-    charge_settings: ChargeSettings
-    charge_state: ChargeState
-    id: str
-    information: dict
-    interventions: list[Intervention]
-    is_reachable: bool
-    last_seen: datetime | None
-
-    @classmethod
-    def from_dict(cls, data: dict) -> EnodeCharger:
-        """Create an instance of EnodeCharger from a dictionary."""
-        charge_settings_data = data["chargeSettings"]
-        charge_state_data = data["chargeState"]
-        interventions_data = data["interventions"]
-
-        charge_settings = ChargeSettings.from_dict(charge_settings_data)
-
-        charge_state = ChargeState.from_dict(charge_state_data)
-
-        interventions = [
-            Intervention(description=intervention["description"], title=intervention["title"])
-            for intervention in interventions_data
-        ]
-
-        return cls(
-            can_smart_charge=data["canSmartCharge"],
-            charge_settings=charge_settings,
-            charge_state=charge_state,
-            id=data["id"],
-            information=data["information"],
-            interventions=interventions,
-            is_reachable=data["isReachable"],
-            last_seen=_parse_iso_datetime(data.get("lastSeen")),
-        )
-
-
-@dataclass
-class EnodeChargers:
-    """Represents a collection of enode chargers."""
-
-    chargers: list[EnodeCharger]
-
-    @classmethod
-    def from_dict(cls, data: list[dict]) -> EnodeChargers:
-        """Create an instance of EnodeChargers from a list of dictionaries."""
-        chargers = [EnodeCharger.from_dict(item) for item in data]
-        return cls(chargers=chargers)
-
-    def old_as_dict(self) -> dict[str, EnodeCharger]:
-        """Convert the charger list to a dictionary keyed by charger ID."""
-        return {charger.id: charger for charger in self.chargers}
-
-    def as_dict(self) -> dict[str, EnodeCharger]:
-        """Return only chargers with smart charging enabled as a dict keyed by charger ID."""
-        return {charger.id: charger for charger in self.chargers if charger.charge_settings.is_smart_charging_enabled}
-
-
-@dataclass
 class Price:
     """Price data for a single price interval (e.g. PT15M)."""
 
@@ -5336,16 +5007,6 @@ class BatteryEntityGroup:
             "socSensor": self.soc_sensor,
             "resultSensors": [sensor.to_dict() for sensor in self.result_sensors],
         }
-
-
-def _parse_datetime(value: str | None) -> datetime | None:
-    if value is None:
-        return None
-    try:
-        dt = datetime.fromisoformat(value.rstrip("Z"))
-        return dt.replace(tzinfo=ZoneInfo("UTC"))
-    except ValueError as err:
-        raise ValueError(f"Invalid datetime string: {value}") from err
 
 
 def _try_parse_datetime(value: object) -> datetime | None:

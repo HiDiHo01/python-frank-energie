@@ -487,6 +487,11 @@ timeout, and session ownership at the client entry point. Test that the
 response context exits before classification. Keep I/O and classification
 within the same exception scope to preserve error translation.
 
+When moving a model family, re-export the same classes through the existing
+public path. Preserve qualified names for pickle and verify nested round trips
+and runtime annotations. Keep shared conversion and dictionary-style access
+independent of the public model façade.
+
 ## Diagnose and verify PR CI failures
 
 - **PR #256 Ruff-only CI lesson:** Six failed jobs across Python 3.12,
