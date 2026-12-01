@@ -492,6 +492,11 @@ public path. Preserve qualified names for pickle and verify nested round trips
 and runtime annotations. Keep shared conversion and dictionary-style access
 independent of the public model façade.
 
+When auditing client state, trace SDK and downstream reads and writes before
+removing placeholders. Expose both live tokens together for persistence and
+verify that legacy attributes remain independent. Check the actual GraphQL
+variables before changing compatibility arguments for site or price calls.
+
 ## Diagnose and verify PR CI failures
 
 - **PR #256 Ruff-only CI lesson:** Six failed jobs across Python 3.12,

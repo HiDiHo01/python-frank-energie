@@ -26,14 +26,12 @@ The following state is initialized by `FrankEnergie.__init__()`.
 | State | Lifecycle and source of truth |
 | --- | --- |
 | `self._auth` | The authoritative credential object for this client. It starts as `None` unless either constructor token is truthy, in which case the missing token is represented by an empty string. Successful `login()` and `renew_token()` replace it. A rejected refresh token (`RefreshTokenInvalidException` raised by the renewal request) or a successful `logout()` clears it. Rate-limited renewal leaves it intact. Header construction, renewal variables, and the client expiry properties read from it. |
-| `self.access_token`, `self.refresh_token` | Publicly named, writable placeholders initialized to `None`. The package has no other reads or writes of these attributes. The constructor arguments `auth_token` and `refresh_token` populate `_auth`. Any external reliance on the placeholders' presence or writability still needs to be checked. |
-| `self._site_reference` | Initialization-only field set to `None`. Site discovery returns site data to the caller. Site-scoped requests use the explicit `site_reference` argument, so the caller's selection is authoritative. `UserSites()` has an optional argument for compatibility and sends no site filter. |
-| `self._resolution` | Initialization-only field set to `"PT60M"`. Public market-price requests use their `resolution` argument, which defaults to `"PT15M"`. `user_prices()` retains a `resolution` parameter but omits it from the GraphQL variables. The contract-resolution methods use an explicit connection ID and parse the API's state or change result. `_resolution` has no role in either flow. |
+| `self.access_token`, `self.refresh_token` | Legacy writable attributes initialized to `None`. The constructor arguments `auth_token` and `refresh_token` populate `_auth`, which is the source for `get_tokens()`. Writing a legacy attribute has no effect on a request or credential transition. |
 | `self._session` | The active HTTP session reference, initially the injected session or `None`. `_ensure_session()` creates a session only when the reference is `None` and marks it as client-owned through `_close_session`. `close()` closes and clears a client-owned session and leaves an injected session open for its owner. A later request can create a new internal session. |
 | `self._renew_lock`, `self._credential_owner` | The per-client lock covers credential-changing requests and their local updates. Header preparation and local validation recheck state under the lock before automatic renewal. The recorded owning task can renew during its own login or logout preflight. |
 
-`_user_country` is also initialization-only. Price and site context come from
-the arguments and returned models. `_last_query` and `_last_variables` retain
+Price and site context come from the arguments and returned models.
+`_last_query` and `_last_variables` retain
 the last request and its variables until a later `_query()` replaces them or
 the client instance is discarded. After `login()`, these references can retain
 the login password; `close()` does not clear them. The transport logs variable
@@ -110,6 +108,8 @@ See the request-boundary tests for [timeouts and cancellation](https://github.co
 - `auth` is a deprecated property that logs a message and returns the current
   `models.Authentication | None`. `token_expires_at` and
   `refresh_token_expires_at` are read-only `datetime | None` properties.
+- `get_tokens()` returns the current `(access_token, refresh_token)` pair or
+  `None`. It reads both values from one credential object without I/O.
 - `login(username, password)` is annotated `models.Authentication | None`.
   Success returns the installed runtime object. Missing credentials raise
   `ValueError`, authentication failures raise `AuthException`, and
@@ -479,19 +479,21 @@ and `DictLikeMixin` key access as each family moves.
 
 ### 5. Resolve unused client fields and legacy naming
 
-- **Current problem.** Initialization-only fields can be mistaken for active
-  site, resolution, or token state. `UserSites()` retains a legacy name and
-  parameter alongside the new alias.
-- **Proposed contract and risk.** Keep site selection and request resolution
-  explicit at the call boundary. Keep both site-discovery methods and prefer
-  `snake_case` for new entry points. Making a placeholder field authoritative
-  or removing a legacy argument changes what existing callers can observe.
-- **Regression tests and readiness.** Audit downstream usage first. Verify
-  alias forwarding, request variables, and exception identity. Cover
-  multi-site discovery, explicit site scoping, and public versus customer
-  price inputs. If callers inspect return annotations, characterize those
-  results on the supported Python versions. Require an agreed migration
-  before changing any observable fields or aliases.
+The SDK has no cached delivery site, country, or resolution. The caller
+selects a site from `user_sites()` and supplies the reference to site-scoped
+requests. Both `user_sites()` and `UserSites()` accept the legacy optional
+argument, and the built-in query fetches all sites. Public market-price
+requests send the caller's resolution. Customer `user_prices()` sends the
+site and start date, and uses the country for parsing. It accepts the legacy
+`end_date` and `resolution` arguments for compatibility. Contract resolution
+is provider state scoped by the explicit connection ID.
+
+The Home Assistant integration owns site selection, price resolution and
+credential persistence. Its configuration and coordinator use the legacy
+`UserSites()` name and persist token values returned by login and renewal.
+`get_tokens()` also lets callers persist the current pair after automatic
+renewal. The deprecated `auth` property and writable token placeholders
+remain available to existing callers.
 
 ## MonthInsights provider-backed nullable contract (issue #266)
 

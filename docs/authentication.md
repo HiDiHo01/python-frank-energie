@@ -88,16 +88,18 @@ applications must persist both **current** tokens, not just the original
 `login()` result: `renew_token()` replaces the client's credential object,
 while the operation triggering automatic renewal does not return the new pair.
 
-Currently, the instance's deprecated `client.auth` property exposes that
-current `Authentication` object (and emits a deprecation error log). Its
-`authToken` and `refreshToken` fields contain the current values. The public
-`client.access_token` and `client.refresh_token` attributes are initialization-
-only placeholders and do **not** track renewed credentials. There is currently
-no nondeprecated public getter for both current tokens. An explicit
-`await client.renew_token()` returns the renewed object, but should not be
-invoked solely to inspect token values. Applications should store both values
-securely and consistently after a possible renewal, never in diagnostics or
-logs. See the [Home Assistant boundary](ARCHITECTURE.md#home-assistant-boundary).
+Use `client.get_tokens()` after the operation to read both current values as
+an `(access_token, refresh_token)` tuple. It returns `None` when credentials
+are absent. A partial pair supplied at construction uses an empty string for
+the omitted token. The getter is synchronous and performs no request.
+Store the pair securely and keep it out of diagnostics and logs.
+
+The deprecated `client.auth` property still returns the current
+`Authentication` object and logs a deprecation message. The writable
+`client.access_token` and `client.refresh_token` attributes remain available
+for older callers. They start at `None`, and assignments to them have no
+effect on the credentials used by the SDK. See the
+[Home Assistant boundary](ARCHITECTURE.md#home-assistant-boundary).
 
 ## Security Considerations
 

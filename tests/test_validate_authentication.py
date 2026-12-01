@@ -68,8 +68,7 @@ async def test_validate_authentication_renews_expired_credentials_once() -> None
         assert await client.validate_authentication() is True
 
     request.assert_awaited_once()
-    assert client._auth is not None
-    assert client._auth.authToken == "synthetic-renewed-access"
+    assert client.get_tokens() == ("synthetic-renewed-access", "synthetic-renewed-refresh")
 
 
 @pytest.mark.asyncio

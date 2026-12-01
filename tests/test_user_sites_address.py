@@ -236,12 +236,16 @@ async def test_public_user_sites_method_returns_corrected_model() -> None:
         client,
         "_query",
         new_callable=AsyncMock,
-        return_value=_response(_site("synthetic-site", {"addressFormatted": address_lines})),
+        return_value=_response(
+            _site("synthetic-site", {"addressFormatted": address_lines}),
+            _site("another-synthetic-site", None),
+        ),
     ) as mocked_query:
-        parsed = await client.user_sites()
+        parsed = await client.user_sites("another-synthetic-site")
 
     assert parsed.addressFormatted == address_lines
     assert parsed.address_formatted is parsed.addressFormatted
+    assert [site.reference for site in parsed.deliverySites] == ["synthetic-site", "another-synthetic-site"]
     mocked_query.assert_awaited_once()
     actual_query = mocked_query.await_args.args[0]
     assert actual_query.operation_name == "UserSites"

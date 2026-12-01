@@ -392,9 +392,7 @@ class FrankEnergie:
         self._last_variables: dict[str, object] | None = None
         self._renew_lock = asyncio.Lock()
         self._credential_owner: asyncio.Task[object] | None = None
-        self._site_reference: str | None = None
-        self._user_country: str | None = None
-        self._resolution: str | None = "PT60M"
+        # Retain writable attributes for callers of older releases.
         self.access_token: str | None = None
         self.refresh_token: str | None = None
 
@@ -424,6 +422,17 @@ class FrankEnergie:
         """Return the current authentication information (deprecated)."""
         _LOGGER.error("Using .auth directly is deprecated. Use .is_authenticated instead.")
         return self._auth
+
+    def get_tokens(self) -> tuple[str, str] | None:
+        """Return the current (access token, refresh token) pair for persistence.
+
+        Return None when credentials are absent. An omitted constructor token
+        is an empty string in the pair. Callers must keep both values private.
+        """
+        auth = self._auth
+        if auth is None:
+            return None
+        return auth.authToken, auth.refreshToken
 
     @property
     def is_authenticated(self) -> bool:
@@ -2298,14 +2307,15 @@ class FrankEnergie:
         return Me.from_dict(response)
 
     async def user_sites(self, site_reference: str | None = None) -> UserSites:
-        """Fetch delivery sites using the existing UserSites API operation.
+        """Fetch delivery sites for the caller to select from.
 
-        Preserve the legacy method's argument, result, and exception behavior
-        while exposing a snake_case name for new callers.
+        Forward the historical argument to the legacy implementation. The
+        built-in UserSites operation does not filter by this argument.
         """
         return await self.UserSites(site_reference)
 
     async def UserSites(self, site_reference: str | None = None) -> UserSites:
+        """Fetch delivery sites. The optional argument is for compatibility."""
         if self._auth is None:
             raise AuthRequiredException("Authentication is required.")
 
@@ -3051,15 +3061,16 @@ class FrankEnergie:
         end_date: date | None = None,
         resolution: str | None = "PT15M",
     ) -> MarketPrices:
-        """Get customer market prices."""
+        """Get customer market prices for an explicit site and start date.
+
+        Use user_country to parse the result. The legacy end_date and
+        resolution parameters remain accepted for compatibility.
+        """
         if not self.is_authenticated:
             raise AuthRequiredException("Authentication is required.")
 
         if not start_date:
             start_date = date.today()
-        if not end_date:
-            end_date = date.today() + timedelta(days=1)
-
         query = FrankEnergieQuery(
             """
             query MarketPrices($date: String!, $siteReference: String!) {

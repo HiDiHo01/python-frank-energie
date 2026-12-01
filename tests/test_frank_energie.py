@@ -1834,8 +1834,8 @@ async def test_country_prices_forwards_requested_resolution():
 
 
 @pytest.mark.asyncio
-async def test_user_prices_date_validation():
-    """Test user prices method date validation and formatting."""
+async def test_user_prices_uses_explicit_site_and_start_date():
+    """Keep the request scoped to the supplied site and start date."""
     from datetime import date
 
     client = FrankEnergie(auth_token="test_token")
@@ -1844,11 +1844,10 @@ async def test_user_prices_date_validation():
 
     with patch.object(client, "_query", return_value=mock_response) as mock_query:
         start_date = date(2023, 1, 1)
-        await client.user_prices("site_ref", "NL", start_date)
+        await client.user_prices("site_ref", "NL", start_date, end_date=date(2023, 1, 2), resolution="PT60M")
 
         call_args = mock_query.call_args
         query_obj = call_args[0][0]
         variables = query_obj.variables
 
-        assert variables["date"] == str(start_date)
-        assert variables["siteReference"] == "site_ref"
+        assert variables == {"date": str(start_date), "siteReference": "site_ref"}
