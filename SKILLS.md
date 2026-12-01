@@ -464,8 +464,12 @@ zensical serve
 - Check both failed and successful overlapping renewals: neither waiting call
   may report credentials already cleared, and successful renewal should run
   only once. Verify request errors propagate and cancellation remains unhandled.
-- Document the guarantee narrowly: local status is not proof of upstream token
-  acceptance, and direct `renew_token()`/`logout()` calls bypass this lock.
+- Serialize login, renewal, and logout through their credential updates.
+  Login and logout can trigger renewal during header preparation. Only the
+  task that owns the lock may renew within that transition. Test waiting
+  operations and cancellation with event barriers and a mocked transport.
+- Scope the guarantee to credential changes. Local status is not proof of
+  upstream token acceptance, and ordinary requests can remain in flight.
 
 ## Prepare an incremental refactoring
 

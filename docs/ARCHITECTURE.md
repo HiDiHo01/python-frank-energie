@@ -17,7 +17,7 @@ tracked in [issue #177](https://github.com/HiDiHo01/python-frank-energie/issues/
 | [`_graphql_transport.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/_graphql_transport.py) | The stateless transport assembles protocol headers, posts JSON using the session supplied by the client, and maps HTTP and shared GraphQL failures. It preserves the operation's redaction policy and parses retry hints when an error indicates rate limiting. Exception types live in [`exceptions.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/exceptions.py). |
 | [`models.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/models.py) and [`domain.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/domain.py) | Model parsers translate response fields to Python objects. The module includes dataclasses, a Pydantic `DeliverySite`, domain-specific validation, legacy accessors, and price and battery calculations. `domain.py` provides enums used by the models, including status enums with an `UNKNOWN` fallback. [`time_periods.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/time_periods.py) supplies price-period helpers. |
 | [`weighted_average_prices.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/weighted_average_prices.py) | Provides isolated, typed GraphQL response models and validation for the additive weighted-average-price operation. Values and timestamps are not recalculated; malformed or missing selected data raises `RequestException`. |
-| HTTP session and token renewal in [`frank_energie.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/frank_energie.py) | The client borrows an injected `aiohttp.ClientSession` or lazily creates one. `_prepare_query_headers()` and `validate_authentication()` coordinate expiry-driven renewal with a per-client lock. `renew_token()` sends the renewal mutation through the same transport. |
+| HTTP session and credentials in [`frank_energie.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/frank_energie.py) | The client borrows an injected `aiohttp.ClientSession` or lazily creates one. Login, renewal, logout, and local validation coordinate credential changes with a per-client lock. `renew_token()` sends the renewal mutation through the same transport. |
 
 ### Runtime state and ownership
 
@@ -30,7 +30,7 @@ The following state is initialized by `FrankEnergie.__init__()`.
 | `self._site_reference` | Initialization-only field set to `None`. Site discovery returns site data to the caller. Site-scoped requests use the explicit `site_reference` argument, so the caller's selection is authoritative. `UserSites()` has an optional argument for compatibility and sends no site filter. |
 | `self._resolution` | Initialization-only field set to `"PT60M"`. Public market-price requests use their `resolution` argument, which defaults to `"PT15M"`. `user_prices()` retains a `resolution` parameter but omits it from the GraphQL variables. The contract-resolution methods use an explicit connection ID and parse the API's state or change result. `_resolution` has no role in either flow. |
 | `self._session` | The active HTTP session reference, initially the injected session or `None`. `_ensure_session()` creates a session only when the reference is `None` and marks it as client-owned through `_close_session`. `close()` closes and clears a client-owned session and leaves an injected session open for its owner. A later request can create a new internal session. |
-| `self._renew_lock` | An `asyncio.Lock` created per client. Header preparation rechecks expiry after acquiring it. `validate_authentication()` also checks expiry under this lock. Direct calls to `renew_token()` bypass the lock. The lock coordinates these automatic checks within one client instance. |
+| `self._renew_lock`, `self._credential_owner` | The per-client lock covers credential-changing requests and their local updates. Header preparation and local validation recheck state under the lock before automatic renewal. The recorded owning task can renew during its own login or logout preflight. |
 
 `_user_country` is also initialization-only. Price and site context come from
 the arguments and returned models. `_last_query` and `_last_variables` retain
@@ -103,7 +103,7 @@ See the request-boundary tests for [timeouts and cancellation](https://github.co
   returns `None` and follows the [session ownership rules](#runtime-state-and-ownership).
 - `is_authenticated` is a `bool` property that checks for a nonempty access
   token in `_auth`. `validate_authentication()` is async and returns `bool`.
-  It checks credential presence under the per-client renewal lock, renews
+  It checks credential presence under the per-client credential lock, renews
   when needed, and rechecks local state before returning. Absent authentication
   or caught `AuthException`/`AuthRequiredException` produces `False`. Request
   failures such as `RateLimitException` and `NetworkError` can propagate.
@@ -438,9 +438,10 @@ contracts. The standalone parser leaves version and expiry metadata unset.
 The client model validates the version and handles JWT expiry metadata.
 These local expiry checks do not establish upstream token acceptance.
 
-Direct `renew_token()` and `logout()` still bypass the automatic-renewal
-lock. Any change to that concurrency contract needs separate review and
-coverage for cancellation, invalid refresh and rate limiting.
+Login, direct and automatic renewal, and logout share a lock. Credential
+changes take effect in lock acquisition order. Direct renewal still requests
+new credentials when scheduled after a different renewal. Automatic renewal
+rechecks expiry before sending a request. See the [authentication guide](authentication.md#concurrent-renewal-protection).
 
 ### 3. Separate GraphQL transport from domain operations
 
