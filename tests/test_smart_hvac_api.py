@@ -553,7 +553,8 @@ async def test_inventory_accepts_explicit_null_optional_device_fields(api: Frank
         (HTTPStatus.IM_A_TEAPOT, FrankEnergieException),
     ],
 )
-def test_smart_hvac_http_status_redacts_provider_reason(
+@pytest.mark.asyncio
+async def test_smart_hvac_http_status_redacts_provider_reason(
     api: FrankEnergie,
     caplog: pytest.LogCaptureFixture,
     status: HTTPStatus,
@@ -568,14 +569,22 @@ def test_smart_hvac_http_status_redacts_provider_reason(
         message=secret,
         headers={"Retry-After": "9"},
     )
+    session = MagicMock(spec=aiohttp.ClientSession)
+    response = MagicMock()
+    response.raise_for_status.side_effect = error
+    response.json = AsyncMock()
+    session.post.return_value.__aenter__.return_value = response
     with (
+        patch.object(api, "_session", session),
         caplog.at_level(logging.DEBUG),
         pytest.raises(expected_exception) as error_info,
     ):
-        api._raise_http_response_error(error, "SmartHvacs")
+        await api.smart_hvacs("synthetic-site")
+    response.json.assert_not_awaited()
     assert secret not in str(error_info.value)
     assert secret not in caplog.text
     assert error_info.value.__cause__ is None
+    assert type(error_info.value) is expected_exception
     if status == HTTPStatus.TOO_MANY_REQUESTS:
         assert isinstance(error_info.value, RateLimitException)
         assert error_info.value.retry_after == 9

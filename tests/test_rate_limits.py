@@ -13,6 +13,7 @@ import pytest
 from multidict import CIMultiDict, CIMultiDictProxy
 
 from python_frank_energie import FrankEnergie, RateLimitException, RequestException
+from python_frank_energie._graphql_transport import parse_retry_after
 from python_frank_energie.exceptions import (
     AuthException,
     AuthRequiredException,
@@ -21,7 +22,7 @@ from python_frank_energie.exceptions import (
     RefreshTokenInvalidException,
     SmartBatteryNotFoundException,
 )
-from python_frank_energie.frank_energie import FrankEnergieQuery, _parse_retry_after
+from python_frank_energie.frank_energie import FrankEnergieQuery
 
 
 @pytest.fixture
@@ -127,9 +128,9 @@ def test_rate_limit_exception_round_trip(clone_method: str, retry_after: float |
 )
 def test_parse_retry_after(header: str | None, expected: float | None) -> None:
     """Parse valid HTTP delays and leave absent or unusable hints unknown."""
-    with patch("python_frank_energie.frank_energie.datetime") as clock:
+    with patch("python_frank_energie._graphql_transport.datetime") as clock:
         clock.now.return_value = datetime(2026, 10, 28, 12, tzinfo=UTC)
-        assert _parse_retry_after(header) == expected
+        assert parse_retry_after(header) == expected
 
 
 @pytest.mark.parametrize(
@@ -169,9 +170,9 @@ def test_parse_retry_after_rfc850_calendar_boundaries(
     """Apply the rolling year rule across centuries and leap-day boundaries."""
     expected = None if expected_date is None else max(0.0, (expected_date - now).total_seconds())
 
-    with patch("python_frank_energie.frank_energie.datetime") as clock:
+    with patch("python_frank_energie._graphql_transport.datetime") as clock:
         clock.now.return_value = now
-        assert _parse_retry_after(header) == expected
+        assert parse_retry_after(header) == expected
 
 
 @pytest.mark.parametrize("header", [None, "120", "not-a-date"])
@@ -280,7 +281,7 @@ async def test_invoices_preserves_legacy_retry_after(
             request_info=MagicMock(), history=(), status=status, headers=response.headers
         )
 
-    with patch("python_frank_energie.frank_energie.datetime") as clock:
+    with patch("python_frank_energie._graphql_transport.datetime") as clock:
         clock.now.return_value = datetime(2026, 10, 28, 12, tzinfo=UTC)
         with pytest.raises(RateLimitException) as raised:
             await client.invoices("synthetic-site")
@@ -528,7 +529,7 @@ async def test_successful_request_remains_unchanged(retry_header: str | None) ->
     client, session, response = _create_client(payload)
     if retry_header is not None:
         response.headers["Retry-After"] = retry_header
-    with patch("python_frank_energie.frank_energie._parse_retry_after") as retry_parser:
+    with patch("python_frank_energie._graphql_transport.parse_retry_after") as retry_parser:
         result = await client._query(FrankEnergieQuery("query Example { example }", "Example"))
 
     assert result == payload

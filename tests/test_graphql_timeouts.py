@@ -29,6 +29,54 @@ def _make_client(payload: dict[str, object]) -> tuple[FrankEnergie, MagicMock, M
 
 
 @pytest.mark.asyncio
+async def test_graphql_post_preserves_headers_payload_and_response_lifetime() -> None:
+    """Release the response before classification and borrow the caller's session."""
+    payload: dict[str, object] = {"data": {"version": "ok"}}
+    client, session, response = _make_client(payload)
+    query = FrankEnergieQuery("query Example { version }", "Example", {"example": "value"})
+    context = session.post.return_value
+    response.headers = {"Retry-After": "9"}
+
+    def handle_errors(
+        result: dict[str, object],
+        operation_name: str,
+        *,
+        retry_after_header: str | None,
+        recover_hvac_errors: bool,
+    ) -> None:
+        context.__aexit__.assert_awaited_once()
+        assert result is payload
+        assert operation_name == "Example"
+        assert retry_after_header == "9"
+        assert not recover_hvac_errors
+
+    with patch.object(client, "_handle_errors", side_effect=handle_errors) as classifier:
+        result = await client._query(query, {"Authorization": "Bearer synthetic-override", "x-country": "NL"})
+
+    assert result is payload
+    classifier.assert_called_once()
+    session.post.assert_called_once()
+    assert session.post.call_args.args == (client.DATA_URL,)
+    assert session.post.call_args.kwargs == {
+        "json": query.to_dict(),
+        "headers": {
+            "Content-Type": "application/json",
+            "Accept": "application/json",
+            "x-graphql-client-version": "4.35.0",
+            "x-graphql-client-name": "frank-app",
+            "x-graphql-client-os": "ios/26.0.1",
+            "skip-graphcdn": "1",
+            "Authorization": "Bearer synthetic-override",
+            "x-country": "NL",
+        },
+        "timeout": aiohttp.ClientTimeout(total=30),
+    }
+
+    await client.close()
+    session.close.assert_not_called()
+
+
+@pytest.mark.asyncio
 async def test_usersites_graphql_timeout_is_network_error(caplog: pytest.LogCaptureFixture) -> None:
     """Classify the observed userSites timeout before parsing site data."""
     payload: dict[str, object] = {
