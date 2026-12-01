@@ -10,7 +10,8 @@ import platform
 import re
 import sys
 import time
-from collections.abc import Mapping
+from collections.abc import AsyncIterator, Mapping
+from contextlib import asynccontextmanager
 from datetime import UTC, date, datetime, timedelta
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _pkg_version
@@ -390,6 +391,7 @@ class FrankEnergie:
         self._last_query: FrankEnergieQuery | None = None
         self._last_variables: dict[str, object] | None = None
         self._renew_lock = asyncio.Lock()
+        self._credential_owner: asyncio.Task[object] | None = None
         self._site_reference: str | None = None
         self._user_country: str | None = None
         self._resolution: str | None = "PT60M"
@@ -429,6 +431,22 @@ class FrankEnergie:
 
         return bool(self._auth is not None and self._auth.authToken)
 
+    @asynccontextmanager
+    async def _credential_transition(self) -> AsyncIterator[None]:
+        """Serialize credential changes while allowing same-task renewal during request preflight."""
+        task = asyncio.current_task()
+        # Login and logout can trigger renewal through _query in the owning task.
+        if task is not None and task is self._credential_owner:
+            yield
+            return
+
+        async with self._renew_lock:
+            self._credential_owner = task
+            try:
+                yield
+            finally:
+                self._credential_owner = None
+
     async def validate_authentication(self) -> bool:
         """Check local authentication and renew an expired access token if needed.
 
@@ -444,7 +462,7 @@ class FrankEnergie:
             FrankEnergieException: If renewal fails for another request-level reason.
         """
         try:
-            async with self._renew_lock:
+            async with self._credential_transition():
                 if not self.is_authenticated:
                     return False
 
@@ -524,7 +542,7 @@ class FrankEnergie:
     ) -> dict[str, str]:
         """Build request headers and renew the access token when required."""
         if self._requires_token_refresh(query.operation_name):
-            async with self._renew_lock:
+            async with self._credential_transition():
                 if self._requires_token_refresh(query.operation_name):
                     _LOGGER.debug("Access token expired; attempting token renewal")
                     await self.renew_token()
@@ -1004,29 +1022,39 @@ class FrankEnergie:
             {"email": username, "password": password},
         )
 
-        try:
-            response = await self._query(query)
-            if response is None:
-                raise AuthException("Login failed. No response received.")
+        async with self._credential_transition():
+            try:
+                response = await self._query(query)
+                if response is None:
+                    raise AuthException("Login failed. No response received.")
 
-            auth = Authentication.from_dict(response)
-            if auth is None:
-                raise AuthException("Login failed. Authentication data missing.")
+                auth = Authentication.from_dict(response)
+                if auth is None:
+                    raise AuthException("Login failed. Authentication data missing.")
 
-            self._auth = auth
-            expires_str = auth.token_expires_at.isoformat() if auth.token_expires_at else "unknown/mock"
-            _LOGGER.debug(
-                "Authentication token updated; expires_at=%s",
-                expires_str,
-            )
-            return auth
+                self._auth = auth
+                expires_str = auth.token_expires_at.isoformat() if auth.token_expires_at else "unknown/mock"
+                _LOGGER.debug(
+                    "Authentication token updated; expires_at=%s",
+                    expires_str,
+                )
+                return auth
 
-        except (asyncio.CancelledError, AuthException, NetworkError, RateLimitException):
-            raise
+            except (asyncio.CancelledError, AuthException, NetworkError, RateLimitException):
+                raise
 
-        except Exception as err:
-            _LOGGER.exception("Login failed")
-            raise AuthException("Authentication failed.") from err
+            except Exception as err:
+                _LOGGER.exception("Login failed")
+                raise AuthException("Authentication failed.") from err
+
+    _RENEWAL_QUERY = """
+            mutation RenewToken($authToken: String!, $refreshToken: String!) {
+                renewToken(authToken: $authToken, refreshToken: $refreshToken) {
+                    authToken
+                    refreshToken
+                }
+            }
+            """
 
     async def renew_token(self) -> Authentication:
         """Renew the authentication token.
@@ -1040,42 +1068,36 @@ class FrankEnergie:
             AuthException: If the token renewal fails.
             RateLimitException: If renewal is rate limited, preserving authentication.
         """
-        if self._auth is None:
-            raise AuthRequiredException("Authentication is required.")
+        async with self._credential_transition():
+            if self._auth is None:
+                raise AuthRequiredException("Authentication is required.")
 
-        query = FrankEnergieQuery(
-            """
-            mutation RenewToken($authToken: String!, $refreshToken: String!) {
-                renewToken(authToken: $authToken, refreshToken: $refreshToken) {
-                    authToken
-                    refreshToken
-                }
-            }
-            """,
-            "RenewToken",
-            {
-                "authToken": self._auth.authToken,
-                "refreshToken": self._auth.refreshToken,
-            },
-        )
-
-        try:
-            response = await self._query(query)
-        except RefreshTokenInvalidException:
-            _LOGGER.warning("Refresh token is invalid; authentication must be renewed.")
-            self._auth = None
-            raise
-
-        self._auth = Authentication.from_dict(response)
-
-        if self._auth:
-            expires_str = self._auth.token_expires_at.isoformat() if self._auth.token_expires_at else "unknown/mock"
-            _LOGGER.debug(
-                "Authentication token updated; expires_at=%s",
-                expires_str,
+            query = FrankEnergieQuery(
+                self._RENEWAL_QUERY,
+                "RenewToken",
+                {
+                    "authToken": self._auth.authToken,
+                    "refreshToken": self._auth.refreshToken,
+                },
             )
 
-        return self._auth
+            try:
+                response = await self._query(query)
+            except RefreshTokenInvalidException:
+                _LOGGER.warning("Refresh token is invalid; authentication must be renewed.")
+                self._auth = None
+                raise
+
+            self._auth = Authentication.from_dict(response)
+
+            if self._auth:
+                expires_str = self._auth.token_expires_at.isoformat() if self._auth.token_expires_at else "unknown/mock"
+                _LOGGER.debug(
+                    "Authentication token updated; expires_at=%s",
+                    expires_str,
+                )
+
+            return self._auth
 
     async def month_summary(self, site_reference: str) -> MonthSummary | None:
         """Retrieve the month summary for the specified site.
@@ -1832,6 +1854,12 @@ class FrankEnergie:
 
         return True
 
+    _LOGOUT_QUERY = """
+            mutation Logout($installationId: String!) {
+              logout(installationId: $installationId)
+            }
+            """
+
     async def logout(self, installation_id: str) -> bool:
         """Log out and invalidate the current session.
 
@@ -1846,36 +1874,33 @@ class FrankEnergie:
         Raises:
             AuthRequiredException: If the client is not authenticated.
         """
-        if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
+        async with self._credential_transition():
+            if not self.is_authenticated:
+                raise AuthRequiredException("Authentication is required.")
 
-        query = FrankEnergieQuery(
-            """
-            mutation Logout($installationId: String!) {
-              logout(installationId: $installationId)
-            }
-            """,
-            "Logout",
-            {"installationId": installation_id},
-        )
+            query = FrankEnergieQuery(
+                self._LOGOUT_QUERY,
+                "Logout",
+                {"installationId": installation_id},
+            )
 
-        try:
-            _LOGGER.debug("Logging out installation %s", installation_id)
-            response = await self._query(query)
-        except asyncio.CancelledError:
-            raise
-        except Exception:
-            _LOGGER.exception("Failed to log out installation %s", installation_id)
-            return False
+            try:
+                _LOGGER.debug("Logging out installation %s", installation_id)
+                response = await self._query(query)
+            except asyncio.CancelledError:
+                raise
+            except Exception:
+                _LOGGER.exception("Failed to log out installation %s", installation_id)
+                return False
 
-        if not response or response.get("errors"):
-            _LOGGER.warning("Error response when logging out: %s", response)
-            return False
+            if not response or response.get("errors"):
+                _LOGGER.warning("Error response when logging out: %s", response)
+                return False
 
-        ok = bool(_dig(response, "data", "logout"))
-        if ok:
-            self._auth = None
-        return ok
+            ok = bool(_dig(response, "data", "logout"))
+            if ok:
+                self._auth = None
+            return ok
 
     async def update_user_settings(self, input_data: dict[str, Any]) -> bool:
         """Update user-level app settings.
