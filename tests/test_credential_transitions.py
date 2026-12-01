@@ -45,10 +45,11 @@ async def test_validation_waits_for_explicit_renewal() -> None:
         await release_renewal.wait()
         return _credentials_response("renewToken", "renewed")
 
-    async def validate() -> bool:
-        """Signal entry before waiting for the client's result."""
+    async def validate() -> tuple[bool, Authentication | None]:
+        """Record which credentials are current when validation returns."""
         validation_started.set()
-        return await client.validate_authentication()
+        valid = await client.validate_authentication()
+        return valid, client.auth
 
     with patch(_TRANSPORT, side_effect=respond):
         async with asyncio.timeout(5), asyncio.TaskGroup() as group:
@@ -56,10 +57,13 @@ async def test_validation_waits_for_explicit_renewal() -> None:
             await renewal_started.wait()
             validation = group.create_task(validate())
             await validation_started.wait()
+            assert not validation.done(), "Validation returned before renewal completed"
             release_renewal.set()
 
     assert sent_pairs == [("initial-access", "initial-refresh")]
-    assert validation.result() is True
+    valid, credentials = validation.result()
+    assert valid is True
+    assert credentials is renewal.result()
     assert client.auth is renewal.result()
 
 
