@@ -15,7 +15,7 @@ tracked in [issue #177](https://github.com/HiDiHo01/python-frank-energie/issues/
 | `FrankEnergieQuery` in [`frank_energie.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/frank_energie.py) | Holds the GraphQL document, operation name, and variables. The constructor accepts a `dict` or `None` for variables and raises `TypeError` for other values. `to_dict()` returns a `dict[str, Any]` with `query`, `operationName`, and `variables`. A supplied variables dictionary is shared with the returned payload. |
 | `Authentication` in [`models.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/models.py) | Represents the client's current credentials and expiry metadata. The client constructs it from supplied tokens or parses the result of a login or renewal mutation. The separate [`authentication.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/authentication.py) model is the package export. |
 | [`_graphql_transport.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/_graphql_transport.py) | The stateless transport assembles protocol headers, posts JSON using the session supplied by the client, and maps HTTP and shared GraphQL failures. It preserves the operation's redaction policy and parses retry hints when an error indicates rate limiting. Exception types live in [`exceptions.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/exceptions.py). |
-| [`models.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/models.py) and [`domain.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/domain.py) | Model parsers translate response fields to Python objects. The module includes dataclasses, a Pydantic `DeliverySite`, domain-specific validation, legacy accessors, and price and battery calculations. `domain.py` provides enums used by the models, including status enums with an `UNKNOWN` fallback. [`time_periods.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/time_periods.py) supplies price-period helpers. |
+| [`models.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/models.py) and [`domain.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/domain.py) | `models.py` is the public import surface for response models. It contains domain models and re-exports the Enode family from [`_enode_models.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/_enode_models.py). [`_model_support.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/_model_support.py) owns shared conversions and dictionary-style access. `domain.py` provides enums, and [`time_periods.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/time_periods.py) supplies price-period helpers. |
 | [`weighted_average_prices.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/weighted_average_prices.py) | Provides isolated, typed GraphQL response models and validation for the additive weighted-average-price operation. Values and timestamps are not recalculated; malformed or missing selected data raises `RequestException`. |
 | HTTP session and credentials in [`frank_energie.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/frank_energie.py) | The client borrows an injected `aiohttp.ClientSession` or lazily creates one. Login, renewal, logout, and local validation coordinate credential changes with a per-client lock. `renew_token()` sends the renewal mutation through the same transport. |
 
@@ -457,17 +457,25 @@ missing month readings, then hands the result to the corresponding parser.
 
 ### 4. Split domain model modules behind existing imports
 
-- **Current problem.** `models.py` combines unrelated domains, parsing,
-  calculations, and compatibility helpers.
-- **Proposed contract and risk.** Group related models internally and keep
-  existing re-exports and field access. Moving a class can affect type identity
-  and serialization used by consumers. Parser behavior and enum fallbacks can
-  change if shared helpers are moved without characterization.
-- **Regression tests and readiness.** Verify both import paths, constructors,
-  representative parsers and snapshots, nullable fields, timestamp behavior,
-  price calculations, and `DictLikeMixin` access. Check any serialization
-  formats used by consumers. Move one model family after the imports and
-  expected shapes are covered.
+Keep the public `models` import path and package exports. Each family
+owns its response parsing and nested records. Shared conversions and
+`DictLikeMixin` belong in `_model_support.py` so model implementations can
+use them without importing the public façade.
+
+| Family | Responsibility |
+| --- | --- |
+| Enode | Charger and vehicle inventories, charge settings and state, and intervention records. Implemented in `_enode_models.py`. |
+| Account and sites | User, delivery site, connection, contract and account overview models, including composition of optional service data. |
+| Billing and usage | Invoices, period usage and costs, and month summaries and insights. |
+| Prices | Market-price intervals, aggregation and time windows. Weighted average prices already have their own module. |
+| Smart services | Separate families for Smart HVAC, Smart Battery, and Smart PV and feed-in. Each owns its device and operation result models. |
+| Credentials | The client credential model and standalone authentication contract described above. |
+
+Move one family per change and keep the original class objects available
+through the public façade. The Enode classes and shared mixin retain their
+original qualified names for pickle compatibility. Test model identity,
+constructors, nested serialization, nullable fields, timestamp behavior,
+and `DictLikeMixin` key access as each family moves.
 
 ### 5. Resolve unused client fields and legacy naming
 
