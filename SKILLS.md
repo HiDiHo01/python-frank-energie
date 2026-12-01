@@ -474,6 +474,10 @@ zensical serve
 3. Run the same characterization checks against the base and the proposed change using sanitized responses. Assert observable results, the original exception or exception type as appropriate, and resulting client state. Exercise cancellation, concurrent renewal, and both injected and internally created sessions where the change touches those paths.
 4. Move one responsibility per PR. Verify the public entry points and known downstream callers, then update the architecture reference with the behavior established by the tests.
 
+When two public authentication models have different constructor and parsing
+contracts, share the token payload and renewal policy while preserving both
+classes. Verify the package export and client-owned credential type independently.
+
 ## Diagnose and verify PR CI failures
 
 - **PR #256 Ruff-only CI lesson:** Six failed jobs across Python 3.12,

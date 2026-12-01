@@ -424,20 +424,20 @@ before moving it. The sequence records proposed boundaries for issue #177.
 
 ### 2. Consolidate authentication ownership
 
-- **Current problem.** The client uses a different class from the root
-  `Authentication` export. Constructor names, parsing, and expiry helpers
-  differ, and direct renewal bypasses the lock used by automatic renewal.
-- **Proposed contract and risk.** Give credential state and renewal transitions
-  one internal owner. Preserve existing import paths and call shapes with
-  compatibility adapters where necessary. Changes to class identity,
-  constructor defaults, expiry interpretation, or direct renewal concurrency
-  require an explicit decision after auditing consumers.
-- **Regression tests and readiness.** Cover both constructors and import paths,
-  persisted tokens, missing/invalid expiry, the renewal margin, and returned
-  types. Cover header construction, concurrent automatic and direct renewal,
-  cancellation, invalid refresh, rate limiting, and logout. Agree on the
-  compatibility adapters and direct renewal contract before changing state
-  representation.
+`FrankEnergie` owns its credential lifecycle through `_auth`, using
+`models.Authentication` as its canonical credential model. Construction from
+persisted tokens, login and renewal use that class. The package-level
+`Authentication` export remains the standalone snake_case dataclass.
+
+Both classes share token payload selection and the renewal window policy.
+They retain their existing constructors, identities, fields and parser
+contracts. The standalone parser leaves version and expiry metadata unset.
+The client model validates the version and handles JWT expiry metadata.
+These local expiry checks do not establish upstream token acceptance.
+
+Direct `renew_token()` and `logout()` still bypass the automatic-renewal
+lock. Any change to that concurrency contract needs separate review and
+coverage for cancellation, invalid refresh and rate limiting.
 
 ### 3. Separate GraphQL transport from domain operations
 
