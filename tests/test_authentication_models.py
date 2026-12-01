@@ -16,13 +16,15 @@ def test_authentication_imports_and_constructors():
     assert Authentication is StandaloneAuthentication
     standalone = Authentication(auth_token="access", refresh_token="refresh")
     client = FrankEnergie(auth_token="access", refresh_token="refresh", version="v1")
+    client_auth = client.auth
 
     assert standalone.authToken == "access"
     assert standalone.refreshToken == "refresh"
     assert standalone.version is None
-    assert type(client.auth) is ClientAuthentication
-    assert type(standalone) is not type(client.auth)
-    assert asdict(standalone)["auth_token"] == asdict(client.auth)["authToken"]
+    assert type(client_auth) is ClientAuthentication
+    assert type(standalone) is not type(client_auth)
+    assert asdict(standalone)["auth_token"] == asdict(client_auth)["authToken"]
+    assert client_auth.refreshToken == "refresh"
 
 
 @pytest.mark.parametrize("operation", ["login", "renewToken"])
