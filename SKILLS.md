@@ -478,6 +478,11 @@ When two public authentication models have different constructor and parsing
 contracts, share the token payload and renewal policy while preserving both
 classes. Verify the package export and client-owned credential type independently.
 
+When extracting GraphQL I/O, verify the prepared payload, header overrides,
+timeout, and session ownership at the client entry point. Test that the
+response context exits before classification. Keep I/O and classification
+within the same exception scope to preserve error translation.
+
 ## Diagnose and verify PR CI failures
 
 - **PR #256 Ruff-only CI lesson:** Six failed jobs across Python 3.12,

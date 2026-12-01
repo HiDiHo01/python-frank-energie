@@ -11,10 +11,10 @@ tracked in [issue #177](https://github.com/HiDiHo01/python-frank-energie/issues/
 
 | Component | Responsibility and dependencies |
 | --- | --- |
-| [`FrankEnergie`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/frank_energie.py) | The async client façade defines GraphQL operations, validates method arguments, manages authentication and HTTP state, sends requests, and passes responses to model parsers. Public methods can apply operation-specific error handling after the shared transport. |
+| [`FrankEnergie`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/frank_energie.py) | The async client façade defines GraphQL operations, validates method arguments, owns authentication and session state, and coordinates the request lifecycle. It also owns operation-specific response recovery and passes responses to model parsers. |
 | `FrankEnergieQuery` in [`frank_energie.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/frank_energie.py) | Holds the GraphQL document, operation name, and variables. The constructor accepts a `dict` or `None` for variables and raises `TypeError` for other values. `to_dict()` returns a `dict[str, Any]` with `query`, `operationName`, and `variables`. A supplied variables dictionary is shared with the returned payload. |
 | `Authentication` in [`models.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/models.py) | Represents the client's current credentials and expiry metadata. The client constructs it from supplied tokens or parses the result of a login or renewal mutation. The separate [`authentication.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/authentication.py) model is the package export. |
-| GraphQL transport and errors in [`frank_energie.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/frank_energie.py) | Private client helpers prepare headers, post JSON through `aiohttp`, classify HTTP and GraphQL errors, and return the response for parsing. The exception types live in [`exceptions.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/exceptions.py). |
+| [`_graphql_transport.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/_graphql_transport.py) | The stateless transport assembles protocol headers, posts JSON using the session supplied by the client, and maps HTTP and shared GraphQL failures. It preserves the operation's redaction policy and parses retry hints when an error indicates rate limiting. Exception types live in [`exceptions.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/exceptions.py). |
 | [`models.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/models.py) and [`domain.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/domain.py) | Model parsers translate response fields to Python objects. The module includes dataclasses, a Pydantic `DeliverySite`, domain-specific validation, legacy accessors, and price and battery calculations. `domain.py` provides enums used by the models, including status enums with an `UNKNOWN` fallback. [`time_periods.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/time_periods.py) supplies price-period helpers. |
 | [`weighted_average_prices.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/weighted_average_prices.py) | Provides isolated, typed GraphQL response models and validation for the additive weighted-average-price operation. Values and timestamps are not recalculated; malformed or missing selected data raises `RequestException`. |
 | HTTP session and token renewal in [`frank_energie.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/frank_energie.py) | The client borrows an injected `aiohttp.ClientSession` or lazily creates one. `_prepare_query_headers()` and `validate_authentication()` coordinate expiry-driven renewal with a per-client lock. `renew_token()` sends the renewal mutation through the same transport. |
@@ -47,14 +47,17 @@ holds credentials in memory.
    that the query has a callable `to_dict()` and a nonempty operation name.
 2. Header preparation renews the token when `_auth.is_expired` applies. It
    adds the current bearer token when `_auth` is present. `RenewToken` skips
-   both the expiry precheck and automatic bearer header. See the
+   both the expiry precheck and automatic bearer header. Caller-supplied
+   headers are applied last. See the
    [authentication guide](authentication.md#current-authentication-lifecycle).
 3. The transport posts JSON to `FrankEnergie.DATA_URL` with an `aiohttp`
    `ClientTimeout(total=30)`. It checks HTTP status before decoding JSON.
+   It releases the response before the client classifies the GraphQL body.
    The transport propagates cancellation. Rate limiting supplies a retry hint
    for caller scheduling without sleeping or replaying the request.
-4. The client classifies GraphQL errors and then delegates response parsing to
-   the operation's model. Recognized errors retain their response order.
+4. The client walks GraphQL errors in response order and delegates shared
+   error classification to the transport. Operation-specific recovery and
+   model parsing remain on the client side of that boundary.
    `me()` can keep usable account data if all errors belong to the optional
    `userSmartHvac` field and no recognized failure takes precedence.
    `month_summary()` handles the known missing-meter-reading response as
@@ -441,18 +444,15 @@ coverage for cancellation, invalid refresh and rate limiting.
 
 ### 3. Separate GraphQL transport from domain operations
 
-- **Current problem.** `FrankEnergie` combines session ownership, HTTP and
-  GraphQL classification, renewal coordination, and domain operations.
-- **Proposed contract and risk.** Extract request execution and error mapping
-  behind the existing client façade after characterizing their dependencies
-  on authentication. Keep operation-specific parsing and fallbacks visible
-  at the operation boundary. Header order, error precedence, and partial
-  responses are sensitive to the placement of that boundary.
-- **Regression tests and readiness.** Assert request shape, session ownership,
-  timeout, cancellation, exact error types and precedence, `Retry-After`, and
-  Smart HVAC and month-summary recovery and redaction. Compare injected and
-  internally created sessions. Extract one cohesive responsibility at a time
-  once these paths have baseline coverage.
+The transport module borrows the active session for the duration of a request.
+The client owns that session reference and decides whether to close it. The
+client also owns the renewal lock and passes the authorization header prepared
+from current credentials to the transport.
+
+`_query()` coordinates the exchange and response classification in one
+exception scope. The transport supplies the shared mappings. The client keeps
+operation-specific handling such as partial `Me` results and responses with
+missing month readings, then hands the result to the corresponding parser.
 
 ### 4. Split domain model modules behind existing imports
 

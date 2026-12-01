@@ -12,16 +12,18 @@ import sys
 import time
 from collections.abc import Mapping
 from datetime import UTC, date, datetime, timedelta
-from email.utils import parsedate_to_datetime
-from http import HTTPStatus
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _pkg_version
-from json import JSONDecodeError
 from typing import Any, Never, TypeVar
 
-import aiohttp
-from aiohttp import ClientError, ClientSession, ClientTimeout
+from aiohttp import ClientError, ClientResponseError, ClientSession
 
+from . import _graphql_transport
+from ._graphql_transport import (
+    EXTRA_READ_QUERY_OPERATIONS,
+    REDACTED_QUERY_OPERATIONS,
+    SMART_HVAC_QUERY_OPERATIONS,
+)
 from .exceptions import (
     AuthException,
     AuthRequiredException,
@@ -31,9 +33,15 @@ from .exceptions import (
     RefreshTokenInvalidException,
     RequestException,
     SmartBatteryNotFoundException,
-    SmartChargingNotEnabledException,
     SmartFeedInNotEnabledException,
-    SmartTradingNotEnabledException,
+)
+
+# Retain existing direct imports of these feature exceptions from the client module.
+from .exceptions import (
+    SmartChargingNotEnabledException as SmartChargingNotEnabledException,
+)
+from .exceptions import (
+    SmartTradingNotEnabledException as SmartTradingNotEnabledException,
 )
 from .extra_queries import (
     APP_NOTICE_QUERY,
@@ -108,17 +116,6 @@ _INVALID_GRAPHQL_ERROR_STRUCTURE = "Invalid GraphQL error structure"
 _REQUEST_NOT_SUPPORTED_IN_COUNTRY = "request-error:request-not-supported-in-country"
 _NO_CONNECTIONS_FOUND_FOR_USER = "No connections found for user"
 _MISSING_METER_READING_PREFIX = "Could not find a first or last meter reading for "
-_SMART_HVAC_QUERY_OPERATIONS = frozenset(
-    {"UserSmartHvac", "SmartHvacs", "SmartHvac", "SmartHvacSummary", "SmartHvacGetConnectRequests"}
-)
-_EXTRA_READ_QUERY_OPERATIONS = frozenset(
-    {"UserSmartCharging", "AppVersion", "UserRewardsData", "TreeCertificates", "AppNotice"}
-)
-_REDACTED_QUERY_OPERATIONS = (
-    _SMART_HVAC_QUERY_OPERATIONS
-    | _EXTRA_READ_QUERY_OPERATIONS
-    | {"WeightedAveragePrices", "RenewToken", "MonthInsights"}
-)
 
 
 def _smart_battery_detail_failure_reason(error: Exception) -> str:
@@ -155,90 +152,6 @@ try:
     VERSION = _pkg_version(_DISTRIBUTION_NAME)
 except PackageNotFoundError:
     VERSION = "0.0.0"
-
-
-_GRAPHQL_ERROR_EXCEPTIONS: Mapping[str, tuple[type[FrankEnergieException], str]] = {
-    "user-error:password-invalid": (AuthException, "Invalid password"),
-    "user-error:auth-not-authorised": (AuthException, "Not authorized"),
-    "user-error:auth-required": (AuthRequiredException, "Authentication required"),
-    "user-error:refresh-token-invalid": (
-        RefreshTokenInvalidException,
-        "Refresh token is invalid; reauthentication is required.",
-    ),
-    "user-error:smart-trading-not-enabled": (
-        SmartTradingNotEnabledException,
-        "Smart trading is not enabled for this user.",
-    ),
-    "user-error:smart-charging-not-enabled": (
-        SmartChargingNotEnabledException,
-        "Smart charging is not enabled for this user.",
-    ),
-    "smart-battery-error:battery-not-found": (
-        SmartBatteryNotFoundException,
-        "Smart battery not found for this user.",
-    ),
-}
-
-
-_ASCTIME_HTTP_DATE_PATTERN = re.compile(
-    r"(?:Mon|Tue|Wed|Thu|Fri|Sat|Sun) [A-Z][a-z]{2} [ \d]\d \d{2}:\d{2}:\d{2} \d{4}",
-    flags=re.ASCII,
-)
-_RFC850_HTTP_DATE_PATTERN = re.compile(
-    r"(?:Monday|Tuesday|Wednesday|Thursday|Friday|Saturday|Sunday), \d{2}-[A-Z][a-z]{2}-\d{2} \d{2}:\d{2}:\d{2} GMT",
-    flags=re.ASCII,
-)
-
-
-def _resolve_rfc850_year(retry_at: datetime, now: datetime) -> datetime | None:
-    """Interpret a two-digit HTTP year using RFC 9110's rolling 50-year rule."""
-    latest_year = now.year + 50
-    year = latest_year - (latest_year - retry_at.year) % 100
-    # Compare calendar fields without constructing a possibly invalid leap day.
-    if year == latest_year and retry_at.timetuple()[1:6] > now.timetuple()[1:6]:
-        year -= 100
-    try:
-        return retry_at.replace(year=year)
-    except ValueError:
-        # A different century can make the original leap day invalid.
-        return None
-
-
-def _parse_retry_after(value: str | None) -> float | None:
-    """Return Retry-After seconds, or None when no usable delay was supplied.
-
-    Accept HTTP delay-seconds and all three HTTP-date formats. The legacy
-    asctime form uses UTC even though it contains no explicit timezone. RFC 850
-    two-digit years follow RFC 9110's rolling 50-year rule.
-    Never invent a cooldown when the header is absent or malformed.
-    """
-    if not isinstance(value, str) or not value.strip():
-        return None
-
-    header = value.strip()
-    if header.isascii() and header.isdecimal():
-        delay_seconds = float(header)
-        return delay_seconds if math.isfinite(delay_seconds) else None
-
-    try:
-        retry_at = parsedate_to_datetime(header)
-    except (TypeError, ValueError, OverflowError):
-        return None
-
-    if retry_at.utcoffset() is None:
-        # Calendar fields have already been validated by the email parser.
-        if _ASCTIME_HTTP_DATE_PATTERN.fullmatch(header) is None:
-            return None
-        retry_at = retry_at.replace(tzinfo=UTC)
-
-    now = datetime.now(UTC)
-    if _RFC850_HTTP_DATE_PATTERN.fullmatch(header) is not None:
-        resolved_retry_at = _resolve_rfc850_year(retry_at, now)
-        if resolved_retry_at is None:
-            return None
-        retry_at = resolved_retry_at
-
-    return max(0.0, (retry_at - now).total_seconds())
 
 
 def _dig(data: object, *keys: str) -> object:
@@ -610,28 +523,17 @@ class FrankEnergie:
         extra_headers: dict[str, str] | None,
     ) -> dict[str, str]:
         """Build request headers and renew the access token when required."""
-        headers: dict[str, str] = {
-            "Content-Type": "application/json",
-            "Accept": "application/json",
-            "x-graphql-client-version": "4.35.0",
-            "x-graphql-client-name": "frank-app",
-            "x-graphql-client-os": "ios/26.0.1",
-            "skip-graphcdn": "1",
-        }
-
         if self._requires_token_refresh(query.operation_name):
             async with self._renew_lock:
                 if self._requires_token_refresh(query.operation_name):
                     _LOGGER.debug("Access token expired; attempting token renewal")
                     await self.renew_token()
 
+        authorization = None
         if self._auth is not None and query.operation_name not in self.AUTH_HEADER_EXEMPT_OPERATIONS:
-            headers["Authorization"] = f"Bearer {self._auth.authToken}"
+            authorization = f"Bearer {self._auth.authToken}"
 
-        if extra_headers:
-            headers.update(extra_headers)
-
-        return headers
+        return _graphql_transport.build_headers(authorization, extra_headers)
 
     async def _query(
         self,
@@ -683,19 +585,10 @@ class FrankEnergie:
         if self._session is None:
             raise FrankEnergieException("Client session not initialized")
 
-        timeout = ClientTimeout(total=30)
         try:
-            async with self._session.post(self.DATA_URL, json=payload, headers=headers, timeout=timeout) as resp:
-                resp.raise_for_status()
-
-                try:
-                    response: dict[str, object] | None = await resp.json()
-                except (aiohttp.ContentTypeError, JSONDecodeError):
-                    if operation_name in _REDACTED_QUERY_OPERATIONS:
-                        raise RequestException(f"Invalid {operation_name} JSON response") from None
-                    raise
-                retry_after_header = resp.headers.get("Retry-After")
-
+            response, retry_after_header = await _graphql_transport.post_graphql(
+                self._session, self.DATA_URL, payload, headers, operation_name=operation_name
+            )
             return self._process_graphql_response(
                 response,
                 operation_name,
@@ -703,53 +596,14 @@ class FrankEnergie:
                 retry_after_header=retry_after_header,
                 recover_hvac_errors=recover_hvac_errors,
             )
-
         except TimeoutError as err:
-            _LOGGER.error(
-                "Frank Energie API timeout during operation [%s]",
-                operation_name,
-            )
-            cause = None if operation_name in _REDACTED_QUERY_OPERATIONS else err
-            raise NetworkError("Frank Energie API timeout") from cause
-
-        except aiohttp.ClientResponseError as error:
-            self._raise_http_response_error(error, operation_name)
+            _graphql_transport.raise_query_timeout(err, operation_name)
+        except ClientResponseError as error:
+            _graphql_transport.raise_http_response_error(error, operation_name)
         except ClientError as err:
-            self._raise_query_client_error(err, operation_name)
+            _graphql_transport.raise_query_client_error(err, operation_name)
         except KeyError as err:
-            self._raise_query_key_error(err, operation_name)
-
-    @staticmethod
-    def _raise_query_client_error(error: ClientError, operation_name: str) -> Never:
-        """Preserve legacy HTTP errors while redacting sensitive diagnostics."""
-        if operation_name in _SMART_HVAC_QUERY_OPERATIONS:
-            _LOGGER.error("Frank Energie Smart HVAC HTTP client error during [%s]", operation_name)
-            raise NetworkError("Frank Energie Smart HVAC HTTP client error") from None
-        if operation_name in _REDACTED_QUERY_OPERATIONS:
-            _LOGGER.error("Frank Energie HTTP client error during [%s]", operation_name)
-            raise NetworkError("Frank Energie HTTP client error") from None
-        _LOGGER.error(
-            "Frank Energie HTTP client error during [%s]: %s",
-            operation_name,
-            error,
-        )
-        raise NetworkError(f"Frank Energie HTTP error: {error}") from error
-
-    @staticmethod
-    def _raise_query_key_error(error: KeyError, operation_name: str) -> Never:
-        """Preserve legacy missing-key errors while redacting Smart HVAC diagnostics."""
-        if operation_name in _SMART_HVAC_QUERY_OPERATIONS:
-            _LOGGER.error("Invalid Smart HVAC API response during [%s]", operation_name)
-            raise NetworkError("Invalid Smart HVAC API response") from None
-        if operation_name in {"WeightedAveragePrices", "RenewToken", "MonthInsights"}:
-            _LOGGER.error("Invalid API response during [%s]", operation_name)
-            raise NetworkError(f"Invalid {operation_name} API response") from None
-        _LOGGER.error(
-            "Unexpected API response structure during [%s]: missing key %s",
-            operation_name,
-            error,
-        )
-        raise NetworkError(f"Invalid API response: missing {error}") from error
+            _graphql_transport.raise_query_key_error(err, operation_name)
 
     def _process_graphql_response(
         self,
@@ -761,11 +615,11 @@ class FrankEnergie:
         recover_hvac_errors: bool,
     ) -> dict[str, object]:
         """Classify GraphQL errors and return the usable response."""
-        if operation_name in _SMART_HVAC_QUERY_OPERATIONS and not isinstance(response, dict):
+        if operation_name in SMART_HVAC_QUERY_OPERATIONS and not isinstance(response, dict):
             raise RequestException("Invalid Smart HVAC GraphQL response: expected an object")
         if operation_name == "WeightedAveragePrices" and not isinstance(response, dict):
             raise RequestException("Invalid WeightedAveragePrices GraphQL response: expected an object")
-        if operation_name in _EXTRA_READ_QUERY_OPERATIONS and not isinstance(response, dict):
+        if operation_name in EXTRA_READ_QUERY_OPERATIONS and not isinstance(response, dict):
             raise RequestException(f"Invalid {operation_name} GraphQL response: expected an object")
         if operation_name == "MonthInsights" and not isinstance(response, dict):
             raise RequestException("Invalid MonthInsights GraphQL response: expected an object")
@@ -785,46 +639,6 @@ class FrankEnergie:
             time.monotonic() - started_at,
         )
         return recovered_response or response
-
-    @staticmethod
-    def _raise_http_response_error(error: aiohttp.ClientResponseError, operation_name: str) -> Never:
-        """Map HTTP failures while redacting Smart HVAC upstream reason text."""
-        is_smart_hvac = operation_name in _SMART_HVAC_QUERY_OPERATIONS
-        is_redacted = operation_name in _REDACTED_QUERY_OPERATIONS
-        cause = None if is_redacted else error
-        if error.status == HTTPStatus.TOO_MANY_REQUESTS:
-            retry_after_header = error.headers.get("Retry-After") if error.headers else None
-            retry_after = _parse_retry_after(retry_after_header)
-            _LOGGER.debug(
-                "Frank Energie API rate limited operation [%s]; retry_after=%s",
-                operation_name,
-                retry_after,
-            )
-            raise RateLimitException(operation_name, retry_after=retry_after) from cause
-
-        if is_smart_hvac:
-            _LOGGER.error(
-                "Frank Energie Smart HVAC HTTP error during [%s]: status=%s",
-                operation_name,
-                error.status,
-            )
-        elif is_redacted:
-            _LOGGER.error("Frank Energie API error during operation [%s]: status=%s", operation_name, error.status)
-        else:
-            _LOGGER.error("Frank Energie API error during operation [%s]: %s", operation_name, error)
-        if error.status == HTTPStatus.UNAUTHORIZED:
-            raise AuthRequiredException("Authentication required.") from cause
-        if error.status == HTTPStatus.FORBIDDEN:
-            raise AuthException("Forbidden: Invalid credentials.") from cause
-        if error.status == HTTPStatus.BAD_REQUEST:
-            raise RequestException("Bad request: Invalid query.") from cause
-        if error.status == HTTPStatus.INTERNAL_SERVER_ERROR:
-            raise FrankEnergieException("Internal server error.") from cause
-        if is_smart_hvac:
-            raise FrankEnergieException(f"Smart HVAC HTTP request failed (status {error.status})") from None
-        if is_redacted:
-            raise FrankEnergieException(f"HTTP request failed (status {error.status})") from None
-        raise FrankEnergieException(f"Unexpected response: {error}") from error
 
     @staticmethod
     def _is_month_summary_reading_error(
@@ -941,9 +755,9 @@ class FrankEnergie:
         """Validate an error entry, preserving legacy handling outside Smart HVAC."""
         if isinstance(error_obj, dict):
             return error_obj
-        if operation_name in _SMART_HVAC_QUERY_OPERATIONS:
+        if operation_name in SMART_HVAC_QUERY_OPERATIONS:
             raise RequestException("Invalid Smart HVAC GraphQL error entry")
-        if operation_name in _REDACTED_QUERY_OPERATIONS:
+        if operation_name in REDACTED_QUERY_OPERATIONS:
             # Preserve later recognized-error precedence without logging the invalid entry.
             return None
         _LOGGER.error("Unexpected GraphQL error entry: %s", error_obj)
@@ -953,11 +767,11 @@ class FrankEnergie:
     def _validated_graphql_errors(response: dict[str, object], operation_name: str | None) -> list[object] | None:
         """Validate the GraphQL error container without altering legacy empty-value behavior."""
         errors_obj = response.get("errors")
-        is_smart_hvac = operation_name in _SMART_HVAC_QUERY_OPERATIONS
+        is_smart_hvac = operation_name in SMART_HVAC_QUERY_OPERATIONS
         if is_smart_hvac and "errors" in response and not isinstance(errors_obj, list):
             raise RequestException("Invalid Smart HVAC GraphQL error structure")
         if (
-            operation_name in {"WeightedAveragePrices", "RenewToken", "MonthInsights"} | _EXTRA_READ_QUERY_OPERATIONS
+            operation_name in {"WeightedAveragePrices", "RenewToken", "MonthInsights"} | EXTRA_READ_QUERY_OPERATIONS
             and "errors" in response
             and not isinstance(errors_obj, list)
         ):
@@ -1022,7 +836,7 @@ class FrankEnergie:
 
         recovered_response = self._me_without_failed_hvac(response, errors_obj) if recover_hvac_errors else None
         suppress_response_details = (
-            active_query in _REDACTED_QUERY_OPERATIONS
+            active_query in REDACTED_QUERY_OPERATIONS
             or recovered_response is not None
             or any(
                 isinstance(error_obj, dict) and error_obj.get("message") == "timeout of 60000ms exceeded"
@@ -1069,9 +883,9 @@ class FrankEnergie:
 
     def _handle_operation_specific_graphql_error(self, message: str, operation_name: str) -> bool:
         """Raise specialized errors or defer private read-only errors to the response parser."""
-        if operation_name in _SMART_HVAC_QUERY_OPERATIONS:
+        if operation_name in SMART_HVAC_QUERY_OPERATIONS:
             self._raise_smart_hvac_graphql_error(message, operation_name)
-        return operation_name in _EXTRA_READ_QUERY_OPERATIONS and message != _GRAPHQL_VALIDATION_MESSAGE
+        return operation_name in EXTRA_READ_QUERY_OPERATIONS and message != _GRAPHQL_VALIDATION_MESSAGE
 
     def _handle_graphql_error(
         self,
@@ -1087,30 +901,7 @@ class FrankEnergie:
         message = message_obj if isinstance(message_obj, str) else ""
         path = error_obj.get("path")
 
-        # Exact match on the only observed payload (issue #205). Don't widen to
-        # substrings or extension codes without a captured real response.
-        if message == "Too Many Requests":
-            retry_after = _parse_retry_after(retry_after_header)
-            _LOGGER.debug(
-                "Frank Energie API rate limited operation [%s]; retry_after=%s",
-                operation_name,
-                retry_after,
-            )
-            raise RateLimitException(operation_name, retry_after=retry_after)
-
-        # The backend can report its own timeout as a GraphQL error (issue #208).
-        # Keep this distinct from an aiohttp client-side TimeoutError.
-        if message == "timeout of 60000ms exceeded":
-            _LOGGER.debug(
-                "Frank Energie GraphQL timeout during operation [%s]",
-                operation_name,
-            )
-            raise NetworkError(f"Frank Energie GraphQL timeout during operation [{operation_name}]")
-
-        exception_spec = _GRAPHQL_ERROR_EXCEPTIONS.get(message)
-        if exception_spec is not None:
-            exception_type, exception_message = exception_spec
-            raise exception_type(exception_message)
+        _graphql_transport.raise_common_graphql_error(message, operation_name, retry_after_header)
 
         if self._handle_operation_specific_graphql_error(message, operation_name):
             return
