@@ -24,6 +24,7 @@ from python_frank_energie.domain import (
         (PowerDeliveryState, "PLUGGED_IN_STOPPED", "PLUGGED_IN:STOPPED"),
         (PowerDeliveryState, "PLUGGED_IN_INITIALIZING", "PLUGGED_IN:INITIALIZING"),
         (PowerDeliveryState, "PLUGGED_IN_COMPLETE", "PLUGGED_IN:COMPLETE"),
+        (PowerDeliveryState, "PLUGGED_IN_FAULT", "PLUGGED_IN:FAULT"),
         (SessionStatus, "PENDING", "PENDING"),
         (SmartBatteryMode, "IMBALANCE_TRADING", "imbalance_trading"),
         (SmartBatteryImbalanceStrategy, "BALANCED", "balanced"),

@@ -11,7 +11,12 @@ import pytest
 from freezegun import freeze_time
 from syrupy.assertion import SnapshotAssertion
 
-from python_frank_energie.domain import SmartBatteryImbalanceStrategy, SmartBatteryMode, SmartBatteryTradingAlgorithm
+from python_frank_energie.domain import (
+    PowerDeliveryState,
+    SmartBatteryImbalanceStrategy,
+    SmartBatteryMode,
+    SmartBatteryTradingAlgorithm,
+)
 from python_frank_energie.exceptions import AuthException, NoMarketPricesAvailableException, RequestException
 from python_frank_energie.models import (
     Authentication,
@@ -960,6 +965,54 @@ _CHARGER_NO_CAR = {
     "isReachable": True,
     "lastSeen": "2025-03-23T16:24:51.913Z",
 }
+
+
+@pytest.mark.parametrize(("is_charging", "is_plugged_in"), [(False, True), (True, True), (False, False), (True, False)])
+def test_charge_state_fault_preserves_status_and_flags(
+    is_charging: bool, is_plugged_in: bool, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Preserve the observed fault value without deriving independent flags."""
+    data = {
+        **_CHARGER_NO_CAR["chargeState"],
+        "powerDeliveryState": "PLUGGED_IN:FAULT",
+        "isCharging": is_charging,
+        "isPluggedIn": is_plugged_in,
+    }
+
+    with caplog.at_level(logging.WARNING, logger="python_frank_energie.domain"):
+        for _ in range(2):
+            state = ChargeState.from_dict(data)
+            assert state.power_delivery_state is PowerDeliveryState.PLUGGED_IN_FAULT
+            assert json.dumps(state.power_delivery_state) == '"PLUGGED_IN:FAULT"'
+            assert state["powerDeliveryState"] is PowerDeliveryState.PLUGGED_IN_FAULT
+            assert state.is_charging is is_charging
+            assert state.is_plugged_in is is_plugged_in
+
+    assert not [
+        record
+        for record in caplog.records
+        if record.name == "python_frank_energie.domain"
+        and record.getMessage().startswith("Unknown PowerDeliveryState encountered:")
+    ]
+
+
+@pytest.mark.parametrize(
+    "status_fields",
+    [
+        {},
+        {"powerDeliveryState": None},
+        {"powerDeliveryState": ""},
+        {"powerDeliveryState": "UNKNOWN"},
+        {"powerDeliveryState": "UNRECOGNIZED"},
+    ],
+)
+def test_charge_state_unknown_status_fallback(status_fields: dict[str, str | None]) -> None:
+    """Keep the existing fallback for missing, null, empty and unknown states."""
+    data = dict(_CHARGER_NO_CAR["chargeState"])
+    data.pop("powerDeliveryState")
+    data.update(status_fields)
+
+    assert ChargeState.from_dict(data).power_delivery_state is PowerDeliveryState.UNKNOWN
 
 
 class TestChargeStateNoCarScenario:
