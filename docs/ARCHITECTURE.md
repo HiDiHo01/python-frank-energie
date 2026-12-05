@@ -162,6 +162,24 @@ All operations in this table are async. Most result models come from `models.py`
 | Controls | `disable_smart_trading()`, `disable_smart_feed_in()`, `disable_smart_hvac()`, `enode_enable_smart_charging()`, `enode_disable_smart_charging()` | `bool` |
 | Settings | `update_user_settings(input_data)`, `enode_update_vehicle_charge_settings(input_data)`, `enode_update_charger_charge_settings(input_data)`, `enode_update_all_vehicle_charge_settings(input_data)`, `smart_hvac_update_settings(device_id, settings)`, `smart_battery_update_settings(device_id, settings)` | `bool` |
 
+### Enode power delivery fault status
+
+A sanitized Home Assistant runtime warning on 2026-12-05 showed that the
+Frank Energie Enode charge-state parser received `PLUGGED_IN:FAULT`
+([issue #306](https://github.com/HiDiHo01/python-frank-energie/issues/306)).
+The SDK recognizes this value as `PowerDeliveryState.PLUGGED_IN_FAULT`
+and preserves its original string representation, rather than returning
+`UNKNOWN` and logging an unknown-value warning. The existing
+`ChargeState.from_dict()` conversion and case-insensitive enum lookup are
+unchanged. Missing, null, empty and genuinely unrecognized statuses retain
+the existing fallback.
+
+The observation establishes the literal status, not its underlying fault
+cause, the affected charger or vehicle operation, or an exhaustive provider
+status schema. The SDK does not derive `isCharging` or `isPluggedIn` from
+the new enum value. Consumers exposing enumerated sensor states must
+include the new option in their allowed values and translations.
+
 ### Optional MonthSummary source period
 
 The `MonthSummary.period: str | None` property provides a **validated,
