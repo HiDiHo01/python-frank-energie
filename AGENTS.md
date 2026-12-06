@@ -21,6 +21,7 @@ This repository contains `python-frank-energie`, an asynchronous Python client l
 - Keep changes consistent with the existing module boundaries, naming, data models, and error-handling conventions.
 - Do not add speculative fallbacks that hide malformed or unexpected API responses.
 - Update tests and documentation when behavior or the public API changes.
+- Update [`CHANGELOG.md`](CHANGELOG.md) in the same PR for user-facing features, fixes, removals, public API or compatibility changes, and dependency or Python support changes. Add a concise entry under `Unreleased` (create the section when first needed), with migration notes where applicable. When publishing a release, move its entries under the actual version and keep GitHub release notes consistent. Purely internal changes may omit an entry if the PR explains why. Follow the confidential-security disclosure rules below before recording security details publicly.
 - Keep [`SKILLS.md`](SKILLS.md) current. When work verifies a reusable technique or changes existing guidance, update the relevant entry in the same PR or a linked documentation PR. Keep mandatory project rules in `AGENTS.md` and follow `AI_POLICY.md` for policy.
 - Before proposing dependency or packaging changes, inspect `pyproject.toml`, `poetry.lock`, and the affected consumers where available. Consider runtime, development, and downstream compatibility.
 
