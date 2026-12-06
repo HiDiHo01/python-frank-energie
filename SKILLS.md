@@ -10,6 +10,9 @@ Apply these practices alongside [`AGENTS.md`](AGENTS.md) and [`AI_POLICY.md`](AI
   token to `contents: read` and `pull-requests: write` for existing labels.
 - Fork pull requests receive read-only tokens on `pull_request`. Skip label
   writes for fork PRs and let maintainers apply labels manually.
+- GitHub does not trigger `pull_request` workflows for merge-conflicted PRs.
+  Maintainers should apply or correct labels manually until conflicts are
+  resolved.
 - Verify the updated workflow on a same-repository PR at its latest head and
   confirm the expected path and size labels; a YAML check alone cannot prove
   that labeling works.
