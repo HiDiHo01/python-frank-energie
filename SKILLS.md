@@ -2,6 +2,18 @@
 
 Apply these practices alongside [`AGENTS.md`](AGENTS.md) and [`AI_POLICY.md`](AI_POLICY.md). Update a practice when new evidence changes how to carry it out.
 
+## Maintain PR labels under GitHub Actions policy
+
+- GitHub's default Actions policy blocks `pull_request_target` in this public
+  repository; [PR Labeler run #609](https://github.com/HiDiHo01/python-frank-energie/actions/runs/47605598903)
+  failed before any job started. Use `pull_request` for the labeler and scope its
+  token to `contents: read` and `pull-requests: write` for existing labels.
+- Fork pull requests receive read-only tokens on `pull_request`. Skip label
+  writes for fork PRs and let maintainers apply labels manually.
+- Verify the updated workflow on a same-repository PR at its latest head and
+  confirm the expected path and size labels; a YAML check alone cannot prove
+  that labeling works.
+
 ## Publish and maintain GitHub Pages documentation
 
 ### Verified architecture and ownership
