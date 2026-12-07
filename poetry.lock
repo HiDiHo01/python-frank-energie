@@ -397,18 +397,18 @@ uvloop = ["uvloop (>=0.15.2) ; sys_platform != \"win32\"", "winloop (>=0.5.0) ; 
 
 [[package]]
 name = "blacken-docs"
-version = "1.20.0"
+version = "1.21.0"
 description = "Run Black on Python code blocks in documentation files."
 optional = false
-python-versions = ">=3.9"
+python-versions = ">=3.11"
 groups = ["dev"]
 files = [
-    {file = "blacken_docs-1.20.0-py3-none-any.whl", hash = "sha256:a0d842811ee07802dec920d3cf831e21f6eb017712748b488489aa3688770f1e"},
-    {file = "blacken_docs-1.20.0.tar.gz", hash = "sha256:2d5b6caf6e7da5694b1eba97f9132c1ab9f14f221c82205ec473a6e74fbb2c6d"},
+    {file = "blacken_docs-1.21.0-py3-none-any.whl", hash = "sha256:701613e751b737c136654c7ba6d1078903ba3c111f281a06f86c7e7f71c368cf"},
+    {file = "blacken_docs-1.21.0.tar.gz", hash = "sha256:f4b51322e081fc421dc23b5d0d690c34bc7a3fd2f0904377322167b4a9a85df4"},
 ]
 
 [package.dependencies]
-black = ">=22.1"
+black = ">=23.1"
 
 [[package]]
 name = "boolean-py"
@@ -1349,14 +1349,14 @@ license = ["ukkonen"]
 
 [[package]]
 name = "idna"
-version = "3.20"
+version = "3.21"
 description = "Internationalized Domain Names in Applications (IDNA)"
 optional = false
-python-versions = ">=3.9"
+python-versions = ">=3.10"
 groups = ["main", "dev"]
 files = [
-    {file = "idna-3.20-py3-none-any.whl", hash = "sha256:ab7ae7122974553370f0bdb919e1a960b2cd1bc1ef0276416d896db81c14582c"},
-    {file = "idna-3.20.tar.gz", hash = "sha256:a7db850025b95ded1eae8a46181a1a6c56c92c96f0e2b005d9ff8dc0210cab44"},
+    {file = "idna-3.21-py3-none-any.whl", hash = "sha256:387ab0bbea1ee7a196ea5b24eb007bad0242cc3127fe96713939942bc9e720d7"},
+    {file = "idna-3.21.tar.gz", hash = "sha256:13c8b14853c5c336eaab526f3390817e9c8fcd8fa175abdd1a7480a5c94f99cb"},
 ]
 
 [package.extras]
