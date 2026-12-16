@@ -36,10 +36,9 @@ def test_enrolled_grid_congestion_status_is_a_supported_observed_value() -> None
     """Parse the provider-observed ENROLLED value without using inferred ACTIVE."""
     assert SmartBatteryGridCongestionStatus("ENROLLED") is SmartBatteryGridCongestionStatus.ENROLLED
 
+
 @pytest.mark.parametrize("raw_status", ["OFFLINE", "offline", "Offline"])
-def test_offline_summary_preserves_independent_status_fields(
-    caplog: pytest.LogCaptureFixture, raw_status: str
-) -> None:
+def test_offline_summary_preserves_independent_status_fields(caplog: pytest.LogCaptureFixture, raw_status: str) -> None:
     """Parse observed OFFLINE without warnings or changes to independent statuses."""
     with caplog.at_level(logging.WARNING):
         summary = SmartBatterySummary.from_dict(
