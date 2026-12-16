@@ -21,7 +21,7 @@ from zoneinfo import ZoneInfo
 import jwt
 from dateutil.parser import parse
 from jwt.exceptions import InvalidTokenError
-from pydantic import BaseModel, EmailStr
+from pydantic import BaseModel, ConfigDict, EmailStr
 
 from ._authentication import DEFAULT_TOKEN_RENEWAL_MARGIN, extract_token_payload, token_needs_renewal
 from ._enode_models import (
@@ -1384,6 +1384,9 @@ class DeliverySite(BaseModel):
         "lastMeterReadingDate": "2024-02-08"
     },
     """
+
+    # Preserve the existing contract for already-validated DeliverySite instances.
+    model_config = ConfigDict(revalidate_instances="never")
 
     addressHasMultipleSites: bool
     propositionType: str | None

@@ -6,6 +6,7 @@ from inspect import signature
 from unittest.mock import AsyncMock, patch
 
 import pytest
+from pydantic import ValidationError
 
 from python_frank_energie import FrankEnergie
 from python_frank_energie.models import Address, DeliverySite, UserSites
@@ -207,6 +208,19 @@ def test_delivery_site_warns_on_malformed_address(caplog: pytest.LogCaptureFixtu
     assert parsed is not None
     assert parsed.address is None
     assert caplog.record_tuples == [MALFORMED_ADDRESS_WARNING]
+
+
+def test_delivery_site_explicit_instance_validation_policy() -> None:
+    """Preserve instance identity while validating new delivery site payloads."""
+    site = DeliverySite.from_dict(_site("synthetic-site", None))
+    assert site is not None
+    assert DeliverySite.model_config["revalidate_instances"] == "never"
+    assert DeliverySite.model_validate(site) is site
+    assert DeliverySite.model_validate(site.model_dump()) == site
+
+    invalid_payload = site.model_dump() | {"segments": "ELECTRICITY"}
+    with pytest.raises(ValidationError, match="segments"):
+        DeliverySite.model_validate(invalid_payload)
 
 
 def test_user_sites_does_not_log_full_provider_addresses(caplog: pytest.LogCaptureFixture) -> None:
