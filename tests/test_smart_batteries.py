@@ -396,6 +396,18 @@ async def test_smart_battery_details_trading_algorithm(aresponses, trading_algor
         (
             {"activityStatus": "HIBERNATING", "status": "OFFLINE", "gridCongestionStatus": "PAUSED"},
             SmartBatteryActivityStatus.UNKNOWN,
+            SmartBatteryConnectionStatus.OFFLINE,
+            SmartBatteryGridCongestionStatus.UNKNOWN,
+        ),
+        (
+            {"activityStatus": "standby", "status": "offline", "gridCongestionStatus": "enrolled"},
+            SmartBatteryActivityStatus.STANDBY,
+            SmartBatteryConnectionStatus.OFFLINE,
+            SmartBatteryGridCongestionStatus.ENROLLED,
+        ),
+        (
+            {"activityStatus": "HIBERNATING", "status": "NOT_CONNECTED", "gridCongestionStatus": "PAUSED"},
+            SmartBatteryActivityStatus.UNKNOWN,
             SmartBatteryConnectionStatus.UNKNOWN,
             SmartBatteryGridCongestionStatus.UNKNOWN,
         ),
@@ -430,6 +442,8 @@ async def test_smart_battery_details_trading_algorithm(aresponses, trading_algor
     ids=[
         "known",
         "lowercase",
+        "offline-mixed-statuses",
+        "offline-lowercase",
         "unrecognised",
         "wrong-type",
         "explicit-unknown",

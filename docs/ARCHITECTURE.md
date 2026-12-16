@@ -229,7 +229,11 @@ Observed values are limited to the following provider evidence:
 - Activity: `CHARGING`, `DISCHARGING` and `STANDBY` (HYXI author report),
   plus `CHARGING` on two Sessy batteries.
 - Connection: `CONNECTED` (HYXI and two Sessy batteries) and
-  `NO_RECENT_DATA` (one HYXI observation).
+  `NO_RECENT_DATA` (one HYXI observation), plus `OFFLINE` (a sanitized
+  SDK runtime diagnostic on 2026-12-16; battery provider not identified,
+  [issue #322](https://github.com/HiDiHo01/python-frank-energie/issues/322)).
+  `OFFLINE` is distinct from `NO_RECENT_DATA`; its precise semantics and
+  transitions are not established.
 - Grid congestion: `NOT_ENROLLED` (HYXI author report) and `ENROLLED`
   (two Sessy batteries in an independent, read-only diagnostic on
   2026-11-24). `ACTIVE` remains inferred from the Frank Energie app's
@@ -243,7 +247,7 @@ independently. A synthetic regression test locks this separation.
 
 This is a small set of observations, not a provider-wide compatibility
 guarantee or a complete enum contract. Anker acceptance, offline/unreachable
-behavior and additional values remain unverified. The API does not allow
+semantics and transitions, and additional values remain unverified. The API does not allow
 schema introspection, so complete value lists cannot be queried; verify new
 values only with sanitised observations from an authorised account.
 
