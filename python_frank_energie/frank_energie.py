@@ -1,9 +1,9 @@
 """Frank Energie API implementation."""
 
 # python_frank_energie/frank_energie.py
-# version 2026.12.5
+# version 2026.12.16
 __author__ = "Roy Arxhoek"
-__version__ = "2026.12.5"
+__version__ = "2026.12.16"
 
 import asyncio
 import logging
