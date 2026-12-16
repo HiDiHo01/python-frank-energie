@@ -33,6 +33,7 @@ from python_frank_energie.domain import (
         (SmartBatteryActivityStatus, "STANDBY", "STANDBY"),
         (SmartBatteryConnectionStatus, "CONNECTED", "CONNECTED"),
         (SmartBatteryConnectionStatus, "NO_RECENT_DATA", "NO_RECENT_DATA"),
+        (SmartBatteryConnectionStatus, "OFFLINE", "OFFLINE"),
         (SmartBatteryGridCongestionStatus, "NOT_ENROLLED", "NOT_ENROLLED"),
         (SmartPvOperationalStatus, "ON", "ON"),
         (SmartPvSteeringStatus, "ACTIVE", "ACTIVE"),

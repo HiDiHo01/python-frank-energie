@@ -196,15 +196,18 @@ class SmartBatteryActivityStatus(_FallbackStrEnum):
 class SmartBatteryConnectionStatus(_FallbackStrEnum):
     """Connection state of a Smart Battery, from the summary's ``status`` field.
 
-    ``CONNECTED`` and ``NO_RECENT_DATA`` have been observed. ``NO_RECENT_DATA``
-    means the API has had no recent readings from the battery. It was seen with
-    a null ``activityStatus`` and a stale ``lastUpdate`` before recovering to
-    ``CONNECTED``, but that is an observation, not a guarantee. Other values fall
-    back to ``UNKNOWN`` (and are logged once) until they are added here.
+    ``CONNECTED``, ``NO_RECENT_DATA`` and ``OFFLINE`` have been observed.
+    ``NO_RECENT_DATA`` means the API has had no recent readings from the battery.
+    It was seen with a null ``activityStatus`` and a stale ``lastUpdate`` before
+    recovering to ``CONNECTED``, but that is an observation, not a guarantee.
+    ``OFFLINE`` is a distinct reported value; its provider-specific semantics
+    and transitions remain unverified. Other values fall back to ``UNKNOWN``
+    (and are logged once) until they are added here.
     """
 
     CONNECTED = "CONNECTED"
     NO_RECENT_DATA = "NO_RECENT_DATA"
+    OFFLINE = "OFFLINE"
     UNKNOWN = "UNKNOWN"
 
 

@@ -645,8 +645,13 @@ variables before changing compatibility arguments for site or price calls.
   `CHARGING`, `CONNECTED` and `ENROLLED` with a null `lastKnownStatus`.
 - Preserve `lastKnownStatus`, `activityStatus`, `status` and
   `gridCongestionStatus` independently. `ENROLLED` is observed;
-  `ACTIVE`, Anker acceptance and offline/unreachable semantics remain
-  unverified.
+  `OFFLINE` was observed in a sanitized SDK diagnostic on 2026-12-16
+  (provider not identified, issue #322). `ACTIVE`, Anker acceptance and
+  offline/unreachable semantics and transitions remain unverified.
+- When promoting a previously unknown enum token to a supported member,
+  inspect existing fallback test fixtures for that token. Update their expected
+  result, retain a separate genuinely unknown token, and verify case-insensitive
+  parsing without warnings and preservation of independent status fields.
 - Add enum values only from sanitised, authorised observations. Never use
   GraphQL introspection or speculative fallback requests. A mocked GraphQL
   field-validation error can characterize the existing exception path, but
