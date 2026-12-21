@@ -868,7 +868,8 @@ def _validate_usage_errors(errors: object, *, require_details: bool) -> None:
         raise RequestException("Invalid or failed PeriodUsageAndCosts response.")
     for error in errors:
         message = error.get("message") if isinstance(error, dict) else None
-        if not isinstance(message, str) or not message.strip():
+        # Blank messages were unclassified on the legacy path and still allow usable data.
+        if not isinstance(message, str):
             raise RequestException("Invalid PeriodUsageAndCosts error entry.")
 
 

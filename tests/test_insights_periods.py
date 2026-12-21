@@ -299,14 +299,15 @@ def test_detailed_usage_rejects_malformed_containers() -> None:
         PeriodUsageAndCosts.from_dict({"data": {"periodUsageAndCosts": result}}, require_details=True)
 
 
-def test_detailed_usage_rejects_graphql_errors_even_when_data_is_usable() -> None:
+@pytest.mark.parametrize("message", ["unknown", "", "  "])
+def test_detailed_usage_rejects_graphql_errors_even_when_data_is_usable(message: str) -> None:
     """The detailed selection requires an error-free response."""
-    result = {"data": {"periodUsageAndCosts": _usage_result((1,))}, "errors": [{"message": "unknown"}]}
+    result = {"data": {"periodUsageAndCosts": _usage_result((1,))}, "errors": [{"message": message}]}
     with pytest.raises(RequestException, match="PeriodUsageAndCosts"):
         PeriodUsageAndCosts.from_dict(result, require_details=True)
 
 
-@pytest.mark.parametrize("errors", [None, "invalid", [None], [{}], [{"message": 1}], [{"message": " "}]])
+@pytest.mark.parametrize("errors", [None, "invalid", [None], [{}], [{"message": 1}], [{"message": None}]])
 def test_legacy_usage_rejects_malformed_error_entries(errors: object) -> None:
     """Do not confuse malformed error containers with ordinary unknown provider messages."""
     result = {"data": {"periodUsageAndCosts": _usage_result((1,))}, "errors": errors}

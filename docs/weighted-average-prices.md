@@ -74,6 +74,8 @@ The two usage modes differ when the provider returns incomplete data.
 - The default usage read accepts missing categories and treats missing or
   null `items` as an empty list. It keeps usable data alongside well-formed,
   unclassified GraphQL errors after the transport checks for known failures.
+  The error message may be an empty or whitespace-only string. A missing
+  or non-string message fails validation.
 - Detailed usage requires every selected key, a list of items for each
   populated category and an error-free GraphQL response. Null categories,
   totals, provisional fields and granularity are preserved. Each usage

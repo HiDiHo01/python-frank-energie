@@ -226,15 +226,16 @@ async def test_vehicles_remain_account_wide() -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize("auth_failed", [False, True])
+@pytest.mark.parametrize("message", ["private-provider-marker", "", "  "])
 async def test_default_usage_classifies_errors_before_accepting_partial_data(
-    auth_failed: bool, aresponses: ResponsesMockServer, caplog: pytest.LogCaptureFixture
+    auth_failed: bool, message: str, aresponses: ResponsesMockServer, caplog: pytest.LogCaptureFixture
 ) -> None:
     """Keep the original default read usable without logging a provider diagnostic."""
     period = {
         "_id": "synthetic-period",
         "electricity": {"unit": "KWH", "usageTotal": 3.5, "costsTotal": 0.0, "items": None},
     }
-    errors = [{"message": "private-provider-marker"}]
+    errors = [{"message": message}]
     if auth_failed:
         errors.append({"message": "user-error:auth-required"})
     payload = {"data": {"periodUsageAndCosts": period}, "errors": errors}
