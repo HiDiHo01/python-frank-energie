@@ -6,6 +6,7 @@ import math
 from collections.abc import Mapping
 from dataclasses import dataclass
 
+from ._insights import granularity
 from .exceptions import RequestException
 
 
@@ -33,10 +34,20 @@ def _nullable_price(data: Mapping[str, object], field_name: str, context: str) -
         return None
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise RequestException(f"Invalid numeric '{field_name}' in {context}.")
-    price = float(value)
+    try:
+        price = float(value)
+    except OverflowError:
+        raise RequestException(f"Out-of-range '{field_name}' in {context}.") from None
     if not math.isfinite(price):
         raise RequestException(f"Non-finite '{field_name}' in {context}.")
     return price
+
+
+def _all_in_price(data: Mapping[str, object], context: str, *, required: bool) -> float | None:
+    """Require the all-in key only for requests selecting the additional fields."""
+    if not required and "averageAllInPrice" not in data:
+        return None
+    return _nullable_price(data, "averageAllInPrice", context)
 
 
 def _nullable_unit(data: Mapping[str, object], context: str) -> str | None:
@@ -62,9 +73,11 @@ class WeightedAveragePriceItem:
     average_market_price: float | None
     average_market_price_plus: float | None
     per_unit: str | None
+    average_all_in_price: float | None = None
+    granularity: str | None = None
 
     @classmethod
-    def from_dict(cls, value: object) -> WeightedAveragePriceItem:
+    def from_dict(cls, value: object, *, require_details: bool = False) -> WeightedAveragePriceItem:
         """Parse one weighted price item while preserving provider timestamps."""
         data = _require_object(value, "items[]")
         context = "WeightedAveragePrices.items[]"
@@ -76,6 +89,8 @@ class WeightedAveragePriceItem:
             average_market_price=_nullable_price(data, "averageMarketPrice", context),
             average_market_price_plus=_nullable_price(data, "averageMarketPricePlus", context),
             per_unit=_nullable_unit(data, context),
+            average_all_in_price=_all_in_price(data, context, required=require_details),
+            granularity=granularity(data, required=require_details),
         )
 
 
@@ -87,9 +102,12 @@ class WeightedAveragePriceCategory:
     average_market_price_plus: float | None
     per_unit: str | None
     items: list[WeightedAveragePriceItem]
+    average_all_in_price: float | None = None
 
     @classmethod
-    def from_dict(cls, value: object, category_name: str) -> WeightedAveragePriceCategory:
+    def from_dict(
+        cls, value: object, category_name: str, *, require_details: bool = False
+    ) -> WeightedAveragePriceCategory:
         """Parse the category and reject an absent or invalid item collection."""
         data = _require_object(value, category_name)
         context = f"WeightedAveragePrices.{category_name}"
@@ -100,7 +118,8 @@ class WeightedAveragePriceCategory:
             average_market_price=_nullable_price(data, "averageMarketPrice", context),
             average_market_price_plus=_nullable_price(data, "averageMarketPricePlus", context),
             per_unit=_nullable_unit(data, context),
-            items=[WeightedAveragePriceItem.from_dict(item) for item in entries],
+            average_all_in_price=_all_in_price(data, context, required=require_details),
+            items=[WeightedAveragePriceItem.from_dict(item, require_details=require_details) for item in entries],
         )
 
 
@@ -114,7 +133,7 @@ class WeightedAveragePrices:
     feed_in: WeightedAveragePriceCategory | None
 
     @classmethod
-    def from_dict(cls, response: object) -> WeightedAveragePrices:
+    def from_dict(cls, response: object, *, require_details: bool = False) -> WeightedAveragePrices:
         """Parse a complete successful GraphQL response without inventing missing data."""
         payload = _require_object(response, "response")
         if "errors" in payload and payload["errors"] != []:
@@ -127,7 +146,11 @@ class WeightedAveragePrices:
             if name not in period:
                 raise RequestException(f"Missing '{name}' in WeightedAveragePrices response.")
             value = period[name]
-            return None if value is None else WeightedAveragePriceCategory.from_dict(value, name)
+            return (
+                None
+                if value is None
+                else WeightedAveragePriceCategory.from_dict(value, name, require_details=require_details)
+            )
 
         return cls(
             _id=_require_string(period, "_id", "WeightedAveragePrices"),

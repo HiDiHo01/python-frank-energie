@@ -34,8 +34,14 @@ SMART_HVAC_QUERY_OPERATIONS = frozenset(
 EXTRA_READ_QUERY_OPERATIONS = frozenset(
     {"UserSmartCharging", "AppVersion", "UserRewardsData", "TreeCertificates", "AppNotice"}
 )
+SITE_READ_OPERATIONS = frozenset(
+    {"PeriodUsageAndCosts", "SmartBatteries", "SmartPvSystems", "EnodeChargers", "UserSmartFeedIn"}
+)
 REDACTED_QUERY_OPERATIONS = (
-    SMART_HVAC_QUERY_OPERATIONS | EXTRA_READ_QUERY_OPERATIONS | {"WeightedAveragePrices", "RenewToken", "MonthInsights"}
+    SMART_HVAC_QUERY_OPERATIONS
+    | EXTRA_READ_QUERY_OPERATIONS
+    | SITE_READ_OPERATIONS
+    | {"WeightedAveragePrices", "RenewToken", "MonthInsights"}
 )
 
 

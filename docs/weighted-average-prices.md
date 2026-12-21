@@ -36,6 +36,57 @@ automatic `RenewToken` requests are redacted at the same transport boundary,
 while recognized authentication, refresh-token and rate-limit categories
 retain their existing classifications.
 
+## Annual Insights
+
+For an authenticated client, request one calendar year at a time. Both calls
+below send `date: "2025"` and the selected site as GraphQL variables.
+
+```python
+prices = await api.weighted_average_prices_for_year(site_reference, year="2025")
+usage = await api.period_usage_and_costs(site_reference, start_date="2025", include_details=True)
+```
+
+Each method sends one request. The SDK preserves the provider's order and
+any gaps, including partial years. Use the original `from_time` and
+`till_time` values when assigning a period to a local month. Local midnight
+on 1 January in Amsterdam can be 23:00 UTC on 31 December. The SDK leaves
+import, feed-in and gas separate and never estimates missing consumption.
+
+`weighted_average_prices` still requires `month="YYYY-MM"`. Pass
+`include_details=True` for its detailed selection. The annual price method
+always requests details. The existing usage method accepts `YYYY`, `YYYY-MM`
+or `YYYY-MM-DD`. Both existing methods retain their original selection by
+default. The additional attributes default to `None` on legacy results.
+An explicitly null selected value is preserved. Missing requested keys
+and malformed item lists fail validation.
+
+| Additional provider field | Attribute | Meaning |
+| --- | --- | --- |
+| `averageAllInPrice` | `average_all_in_price` | Nullable finite price on the category and its items |
+| `granularity` | `granularity` | Original nullable string on price and usage items |
+| `costsTotalProvisional` | `costs_total_provisional` | Original nullable scalar on the usage category |
+| `costsProvisional` | `costs_provisional` | Original nullable scalar on a usage item |
+
+Provisional values are passed through as JSON scalars. Their type, units
+and exact meaning require live evidence. Avoid treating them as costs to
+add, flags to coerce or forecasts. Failed usage requests keep their
+`FrankEnergieException` wrapper with the underlying cause. Cancellation
+propagates on both methods.
+
+### Request evidence
+
+Static inspection on 2026-12-21 of Frank Energie Android **4.38.0 (318)**
+found the year format on the Insights screen. The detailed SDK selections
+match `WeightedAveragePrices` and `PeriodUsageAndCosts` in that build.
+Both declare `$date: String!` and `$siteReference: String!`. The screen
+enables annual weighted prices for dynamic contracts. Its variable-contract
+view enables weighted prices only for a month. The app's 12 chart positions
+do not establish a guaranteed item count. Country coverage, annual response
+shapes, account eligibility and live support for these fields remain open
+under [#332](https://github.com/HiDiHo01/python-frank-energie/issues/332).
+Annual tests use synthetic responses. The March evidence below covers the
+original monthly selection only.
+
 ## Result models
 
 The models are exported from the package root as

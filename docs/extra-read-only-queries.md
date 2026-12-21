@@ -3,11 +3,15 @@
 The following five selections were previously stored as commented GraphQL
 examples in `python_frank_energie/frank_energie.py`. They now have typed
 asynchronous methods on `FrankEnergie`. All use the existing authenticated
-transport and accept no operation-specific arguments.
+transport. Only `user_smart_charging` accepts an optional argument.
+Pass `site_reference=` to bind one site or omit it to keep the account
+query. A scoped failure never triggers an account-level retry. The site
+argument was observed in Android 4.38.0 (318) on 2026-12-21. The earlier
+live responses below cover the account query only.
 
 | Method | operationName | Root selection | Return type |
 | --- | --- | --- | --- |
-| `user_smart_charging()` | `UserSmartCharging` | `userSmartCharging` | `dict[str, object] \| None` |
+| `user_smart_charging(*, site_reference=None)` | `UserSmartCharging` | `userSmartCharging` | `dict[str, object] \| None` |
 | `app_version()` | `AppVersion` | `appVersion` | `dict[str, object] \| None` |
 | `user_rewards_data()` | `UserRewardsData` | `me`, `userRewardsData` | `dict[str, dict[str, object] \| None]` |
 | `tree_certificates()` | `TreeCertificates` | `treeCertificates` | `list[dict[str, object]] \| None` |
