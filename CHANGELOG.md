@@ -10,6 +10,7 @@
 ### Fixed
 
 - Bind the supplied site in the `EnodeChargers` GraphQL document. Site-specific reads never retry without the site. Redact provider errors for these reads and period usage (#332).
+- Preserve usable legacy usage data alongside unclassified GraphQL errors. Detailed reads require error-free results. Sensitive reads now report malformed UTF-8 through the same safe error as invalid JSON (#332).
 - Reject malformed calendar periods and distinguish a missing `userSmartFeedIn` root from explicit null (#332).
 
 ## 2026.12.16 - 2026-12-16

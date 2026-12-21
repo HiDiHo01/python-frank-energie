@@ -159,7 +159,7 @@ async def post_graphql(
         response.raise_for_status()
         try:
             body: dict[str, object] | None = await response.json()
-        except (ContentTypeError, JSONDecodeError):
+        except (ContentTypeError, JSONDecodeError, UnicodeDecodeError):
             if operation_name in REDACTED_QUERY_OPERATIONS:
                 raise RequestException(f"Invalid {operation_name} JSON response") from None
             raise

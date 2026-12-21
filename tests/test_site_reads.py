@@ -222,3 +222,75 @@ async def test_vehicles_remain_account_wide() -> None:
     assert query.operation_name == "EnodeVehicles"
     assert query.variables == {}
     assert "siteReference" not in query.query
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("auth_failed", [False, True])
+async def test_default_usage_classifies_errors_before_accepting_partial_data(
+    auth_failed: bool, aresponses: ResponsesMockServer, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Keep the original default read usable without logging a provider diagnostic."""
+    period = {
+        "_id": "synthetic-period",
+        "electricity": {"unit": "KWH", "usageTotal": 3.5, "costsTotal": 0.0, "items": None},
+    }
+    errors = [{"message": "private-provider-marker"}]
+    if auth_failed:
+        errors.append({"message": "user-error:auth-required"})
+    payload = {"data": {"periodUsageAndCosts": period}, "errors": errors}
+    aresponses.add(
+        urlsplit(FrankEnergie.DATA_URL).netloc,
+        "/",
+        "POST",
+        aresponses.Response(text=json.dumps(payload), status=200, headers={"Content-Type": "application/json"}),
+    )
+    async with aiohttp.ClientSession() as session:
+        client = FrankEnergie(session, auth_token="synthetic-token")
+        with caplog.at_level(logging.DEBUG, logger="python_frank_energie"):
+            if auth_failed:
+                with pytest.raises(FrankEnergieException) as raised:
+                    await client.period_usage_and_costs("private-site-marker", "2025")
+                assert isinstance(raised.value.__cause__, AuthRequiredException)
+            else:
+                usage = await client.period_usage_and_costs("private-site-marker", "2025")
+                assert usage.electricity is not None
+                assert usage.electricity.usage_total == 3.5
+                assert usage.electricity.costs_total == 0.0
+                assert usage.electricity.items == []
+                assert usage.gas is None
+    assert "private-provider-marker" not in caplog.text
+    assert "private-site-marker" not in caplog.text
+    aresponses.assert_plan_strictly_followed()
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("method", ["weighted_average_prices_for_year", "smart_pv_systems", "period_usage_and_costs"])
+async def test_invalid_utf8_gets_a_private_request_error(
+    method: str, aresponses: ResponsesMockServer, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Keep malformed provider bytes out of exceptions on sensitive operations."""
+    aresponses.add(
+        urlsplit(FrankEnergie.DATA_URL).netloc,
+        "/",
+        "POST",
+        aresponses.Response(
+            body=b'{"private-provider-marker":"\xff"}',
+            status=200,
+            headers={"Content-Type": "application/json"},
+        ),
+    )
+    async with aiohttp.ClientSession() as session:
+        client = FrankEnergie(session, auth_token="synthetic-token")
+        with (
+            caplog.at_level(logging.DEBUG, logger="python_frank_energie"),
+            pytest.raises(FrankEnergieException) as raised,
+        ):
+            await _read(client, method, "private-site-marker")
+    error = raised.value.__cause__ if method == "period_usage_and_costs" else raised.value
+    assert isinstance(error, RequestException)
+    assert "JSON response" in str(error)
+    assert error.__cause__ is None
+    assert error.__suppress_context__
+    assert "private-provider-marker" not in caplog.text + str(error)
+    assert "private-site-marker" not in caplog.text
+    aresponses.assert_plan_strictly_followed()
