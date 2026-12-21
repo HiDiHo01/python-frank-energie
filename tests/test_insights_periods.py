@@ -75,6 +75,26 @@ async def test_one_call_per_annual_operation_preserves_intervals(months: tuple[i
         prices = await client.weighted_average_prices_for_year("site-a", year="2025")
         usage = await client.period_usage_and_costs("site-a", start_date="2025", include_details=True)
 
+    _assert_annual_documents(send)
+    _assert_annual_categories(prices, usage)
+    assert prices.electricity is not None
+    assert usage.electricity is not None
+    for month, price, entry in zip(months, prices.electricity.items, usage.electricity.items, strict=True):
+        expected = _interval(month)
+        assert price.from_time == entry.from_time == expected["from"]
+        assert price.till_time == entry.till_time == expected["till"]
+        assert price.date == entry.date == expected["date"]
+        assert price.granularity == entry.granularity == "synthetic-interval"
+        assert price.average_all_in_price == -0.01
+        assert price.average_market_price == -0.07
+        assert price.average_market_price_plus == 0
+        assert entry.usage == 0
+        assert entry.costs == -0.5
+        assert entry.costs_provisional == "pending"
+
+
+def _assert_annual_documents(send: AsyncMock) -> None:
+    """Check both complete selections and the exact operation count."""
     assert send.await_count == 2
     for call, root in zip(send.await_args_list, ("weightedAveragePrices", "periodUsageAndCosts"), strict=True):
         query = call.args[0]
@@ -90,23 +110,25 @@ async def test_one_call_per_annual_operation_preserves_intervals(months: tuple[i
     assert usage_query.query.count("costsTotalProvisional") == 3
     assert usage_query.query.count("costsProvisional") == 3
 
-    assert prices.gas is None and usage.gas is None
-    assert prices.feed_in is not None and prices.feed_in.items == []
-    assert prices.feed_in.average_all_in_price is None and prices.feed_in.per_unit == "unknown-unit"
-    assert usage.feed_in is not None and usage.feed_in.usage_total == 2 and usage.feed_in.items == []
+
+def _assert_annual_categories(prices: WeightedAveragePrices, usage: PeriodUsageAndCosts) -> None:
+    """Check nullable gas, empty feed-in intervals and the reported electricity totals."""
+    assert prices.gas is None
+    assert usage.gas is None
+    assert prices.feed_in is not None
+    assert prices.feed_in.items == []
+    assert prices.feed_in.average_all_in_price is None
+    assert prices.feed_in.per_unit == "unknown-unit"
+    assert usage.feed_in is not None
+    assert usage.feed_in.usage_total == 2
+    assert usage.feed_in.items == []
     assert usage.feed_in.costs_total_provisional is None
-    assert usage.electricity is not None and usage.electricity.usage_total == 0
-    assert usage.electricity.costs_total is None and usage.electricity.costs_total_provisional is False
-    assert prices.electricity is not None and prices.electricity.average_all_in_price == 0.12
-    for month, price, entry in zip(months, prices.electricity.items, usage.electricity.items, strict=True):
-        expected = _interval(month)
-        assert price.from_time == entry.from_time == expected["from"]
-        assert price.till_time == entry.till_time == expected["till"]
-        assert price.date == entry.date == expected["date"]
-        assert price.granularity == entry.granularity == "synthetic-interval"
-        assert price.average_all_in_price == -0.01
-        assert price.average_market_price == -0.07 and price.average_market_price_plus == 0
-        assert entry.usage == 0 and entry.costs == -0.5 and entry.costs_provisional == "pending"
+    assert usage.electricity is not None
+    assert usage.electricity.usage_total == 0
+    assert usage.electricity.costs_total is None
+    assert usage.electricity.costs_total_provisional is False
+    assert prices.electricity is not None
+    assert prices.electricity.average_all_in_price == 0.12
 
 
 @pytest.mark.asyncio
@@ -124,11 +146,15 @@ async def test_existing_queries_only_select_new_fields_when_requested() -> None:
         prices = await client.weighted_average_prices("site-b", month="2025-03", include_details=True)
     legacy, detailed = (call.args[0] for call in send.await_args_list)
     assert legacy.variables == {"date": "2025", "siteReference": "site-b"}
-    assert "Provisional" not in legacy.query and "granularity" not in legacy.query
-    assert usage.gas is not None and usage.gas.items == [] and usage.gas.costs_total_provisional is None
+    assert "Provisional" not in legacy.query
+    assert "granularity" not in legacy.query
+    assert usage.gas is not None
+    assert usage.gas.items == []
+    assert usage.gas.costs_total_provisional is None
     assert detailed.variables == {"date": "2025-03", "siteReference": "site-b"}
     assert "averageAllInPrice" in detailed.query
-    assert prices.electricity is not None and prices.electricity.items[0].granularity is None
+    assert prices.electricity is not None
+    assert prices.electricity.items[0].granularity is None
 
 
 @pytest.mark.asyncio
@@ -240,7 +266,10 @@ async def test_no_monthly_retry_after_annual_failure(error: BaseException) -> No
         expected = asyncio.CancelledError if isinstance(error, asyncio.CancelledError) else FrankEnergieException
         with pytest.raises(expected) as usage_failure:
             await client.period_usage_and_costs("site-a", "2025", include_details=True)
-        assert usage_failure.value is error or usage_failure.value.__cause__ is error
+        if isinstance(error, asyncio.CancelledError):
+            assert usage_failure.value is error
+        else:
+            assert usage_failure.value.__cause__ is error
     assert send.await_count == 2
 
 
