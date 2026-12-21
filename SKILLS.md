@@ -286,6 +286,12 @@ zensical serve
 
 ## Add read-only GraphQL operations with unverified response fields
 
+- For a site-scoped variant, compare the emitted operation name, variable
+  declarations and root arguments against the observed request. Compare
+  nested selection paths separately against the existing SDK parser.
+  Verify both scopes with synthetic sites and assert that a failed site
+  request never falls back to an account query. An offline document match
+  cannot establish live support or the number of returned periods.
 - When a new GraphQL operation is supplied as a request but no live response
   exists, copy the operation name, selection set, and variable names exactly;
   use synthetic schema-shaped tests and clearly mark which semantics still

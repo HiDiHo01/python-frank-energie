@@ -14,6 +14,12 @@ schema. A provider schema export is not required for issue closure.
 
 ## Inventory: `smart_pv_systems()`
 
+Pass `site_reference=` to `smart_pv_systems` or `user_smart_feed_in`
+to select one site. Omitting it keeps the original query. The Android
+4.38.0 (318) request binds the site on both roots. Support for the
+SDK field selection with a site is still awaiting live verification
+under [#332](https://github.com/HiDiHo01/python-frank-energie/issues/332).
+
 The Smart PV inventory is a `SmartPvSystems` model with a `systems` list.
 A verified empty inventory is returned only when the provider successfully
 returns an explicitly empty list, without GraphQL errors:

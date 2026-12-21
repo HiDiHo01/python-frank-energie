@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Added
+
+- Request annual weighted prices with `weighted_average_prices_for_year()`. Opt in to all-in prices, provisional cost fields and granularity on existing Insights calls with `include_details=True`. The SDK preserves partial periods and provider totals (#332).
+- Select a site with `site_reference=` on Smart Battery and Smart PV inventories and on Smart Charging and Smart Feed-In enrollment reads. Omitting it preserves account-level queries (#332).
+
+### Fixed
+
+- Bind the supplied site in the `EnodeChargers` GraphQL document. Site-specific reads never retry without the site. Redact provider errors for these reads and period usage (#332).
+- Reject malformed calendar periods and distinguish a missing `userSmartFeedIn` root from explicit null (#332).
+
 ## 2026.12.16 - 2026-12-16
 
 ### Added
