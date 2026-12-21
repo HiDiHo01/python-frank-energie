@@ -38,15 +38,27 @@ retain their existing classifications.
 
 ## Annual Insights
 
-For an authenticated client, request one calendar year at a time. Both calls
-below send `date: "2025"` and the selected site as GraphQL variables.
+Pass credentials and a site reference at runtime. Both reads below send
+`date: "2025"` and the selected site as GraphQL variables.
 
 ```python
-prices = await api.weighted_average_prices_for_year(site_reference, year="2025")
-usage = await api.period_usage_and_costs(site_reference, start_date="2025", include_details=True)
+from python_frank_energie import FrankEnergie, PeriodUsageAndCosts, WeightedAveragePrices
+
+
+async def annual_insights(
+    username: str, password: str, site_reference: str
+) -> tuple[WeightedAveragePrices, PeriodUsageAndCosts]:
+    """Read the site's reported prices and usage for 2025."""
+    async with FrankEnergie() as api:
+        await api.login(username, password)
+        prices = await api.weighted_average_prices_for_year(site_reference, year="2025")
+        usage = await api.period_usage_and_costs(site_reference, start_date="2025", include_details=True)
+        return prices, usage
 ```
 
-Each method sends one request. The SDK preserves the provider's order and
+Each method sends one Insights request. Login is separate, and the client
+can send a `RenewToken` request before either read if the access token
+needs renewal. The SDK preserves the provider's order and
 any gaps, including partial years. Use the original `from_time` and
 `till_time` values when assigning a period to a local month. Local midnight
 on 1 January in Amsterdam can be 23:00 UTC on 31 December. The SDK leaves
@@ -57,8 +69,18 @@ import, feed-in and gas separate and never estimates missing consumption.
 always requests details. The existing usage method accepts `YYYY`, `YYYY-MM`
 or `YYYY-MM-DD`. Both existing methods retain their original selection by
 default. The additional attributes default to `None` on legacy results.
-An explicitly null selected value is preserved. Missing requested keys
-and malformed item lists fail validation.
+The two usage modes differ when the provider returns incomplete data.
+
+- The default usage read accepts missing categories and treats missing or
+  null `items` as an empty list. It keeps usable data alongside well-formed,
+  unclassified GraphQL errors after the transport checks for known failures.
+- Detailed usage requires every selected key, a list of items for each
+  populated category and an error-free GraphQL response. Null categories,
+  totals, provisional fields and granularity are preserved. Each usage
+  item requires finite numeric `usage` and `costs`, including genuine zero.
+- Weighted price reads require all selected keys and reject GraphQL errors.
+  Categories, prices, units and selected granularity may be explicitly null.
+  An empty item list is valid. A missing or null list fails validation.
 
 | Additional provider field | Attribute | Meaning |
 | --- | --- | --- |

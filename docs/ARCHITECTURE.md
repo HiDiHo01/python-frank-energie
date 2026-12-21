@@ -338,6 +338,9 @@ Public operations apply their own validation, response parsing, and failure beha
   propagates authentication, network, and rate-limit exceptions and rewraps
   other caught failures in `FrankEnergieException`.
 - `period_usage_and_costs()` rewraps request failures in `FrankEnergieException`.
+  The default read retains usable partial data with unclassified GraphQL
+  errors after transport classification. Detailed reads reject any GraphQL
+  error. Both reject malformed error entries and preserve cancellation.
   `month_insights()` preserves typed authentication, network, rate-limit and
   parsing errors; it recognizes one narrowly verified missing-reading error
   as a normal unavailable (`None`) result. The contract-resolution methods return `None` on

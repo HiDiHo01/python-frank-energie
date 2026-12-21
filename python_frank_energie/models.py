@@ -862,6 +862,16 @@ class EnergyCategory:
         )
 
 
+def _validate_usage_errors(errors: object, *, require_details: bool) -> None:
+    """Keep legacy partial data after transport classification, but reject malformed errors."""
+    if not isinstance(errors, list) or (require_details and errors):
+        raise RequestException("Invalid or failed PeriodUsageAndCosts response.")
+    for error in errors:
+        message = error.get("message") if isinstance(error, dict) else None
+        if not isinstance(message, str) or not message.strip():
+            raise RequestException("Invalid PeriodUsageAndCosts error entry.")
+
+
 @dataclass
 class PeriodUsageAndCosts:
     """Contain the usage and costs of gas, electricity and feed-in for a period."""
@@ -873,9 +883,10 @@ class PeriodUsageAndCosts:
 
     @staticmethod
     def from_dict(data: dict[str, object], *, require_details: bool = False) -> PeriodUsageAndCosts | None:
-        """Parse complete results and preserve the original optional categories for legacy callers."""
-        if not isinstance(data, dict) or ("errors" in data and data["errors"] != []):
-            raise RequestException("Invalid or failed PeriodUsageAndCosts response.")
+        """Read legacy partial results or require a complete, error-free detailed selection."""
+        if not isinstance(data, dict):
+            raise RequestException("Invalid PeriodUsageAndCosts response.")
+        _validate_usage_errors(data.get("errors", []), require_details=require_details)
         payload = data.get("data")
         if not isinstance(payload, dict):
             raise RequestException("Missing 'data' in response")

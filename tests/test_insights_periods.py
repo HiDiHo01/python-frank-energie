@@ -289,9 +289,26 @@ async def test_null_usage_root_is_a_request_failure(detailed: bool) -> None:
 
 def test_detailed_usage_rejects_malformed_containers() -> None:
     """Reject missing data and invalid category shapes before accepting any numbers."""
+    with pytest.raises(RequestException, match="PeriodUsageAndCosts"):
+        PeriodUsageAndCosts.from_dict(None, require_details=True)
     with pytest.raises(RequestException, match="data"):
         PeriodUsageAndCosts.from_dict({}, require_details=True)
     result = _usage_result((1,))
     result["gas"] = []
     with pytest.raises(ValueError, match="category"):
         PeriodUsageAndCosts.from_dict({"data": {"periodUsageAndCosts": result}}, require_details=True)
+
+
+def test_detailed_usage_rejects_graphql_errors_even_when_data_is_usable() -> None:
+    """The detailed selection requires an error-free response."""
+    result = {"data": {"periodUsageAndCosts": _usage_result((1,))}, "errors": [{"message": "unknown"}]}
+    with pytest.raises(RequestException, match="PeriodUsageAndCosts"):
+        PeriodUsageAndCosts.from_dict(result, require_details=True)
+
+
+@pytest.mark.parametrize("errors", [None, "invalid", [None], [{}], [{"message": 1}], [{"message": " "}]])
+def test_legacy_usage_rejects_malformed_error_entries(errors: object) -> None:
+    """Do not confuse malformed error containers with ordinary unknown provider messages."""
+    result = {"data": {"periodUsageAndCosts": _usage_result((1,))}, "errors": errors}
+    with pytest.raises(RequestException, match="PeriodUsageAndCosts"):
+        PeriodUsageAndCosts.from_dict(result)
