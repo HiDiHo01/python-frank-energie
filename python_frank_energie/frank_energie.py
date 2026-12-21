@@ -3169,7 +3169,7 @@ class FrankEnergie:
         if not self.is_authenticated:
             raise AuthRequiredException("Authentication is required.")
         _validate_site_reference(site_reference)
-        if not isinstance(year, str) or re.fullmatch(r"[0-9]{4}", year) is None or year == "0000":
+        if not isinstance(year, str) or re.fullmatch(r"\d{4}", year, flags=re.ASCII) is None or year == "0000":
             raise ValueError("The 'year' must be a calendar year in YYYY format.")
         return await self._weighted_prices(site_reference, year, include_details=True)
 
@@ -3736,7 +3736,7 @@ class FrankEnergie:
     def _validate_start_date_format(self, start_date: str | date) -> None:
         """Validate calendar periods without turning a year or month into a day request."""
         period = start_date.isoformat() if isinstance(start_date, date) else start_date
-        if not isinstance(period, str) or not re.fullmatch(r"[0-9]{4}(-[0-9]{2}){0,2}", period):
+        if not isinstance(period, str) or not re.fullmatch(r"\d{4}(?:-\d{2}){0,2}", period, flags=re.ASCII):
             raise ValueError("The 'start_date' must have a format like 'YYYY', 'YYYY-MM', or 'YYYY-MM-DD'.")
         try:
             first_day = date.fromisoformat(period + {4: "-01-01", 7: "-01", 10: ""}[len(period)])

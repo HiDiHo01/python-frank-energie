@@ -37,6 +37,10 @@ _OPTIONAL = tuple(name for name in _READS if name != "enode_chargers")
 
 async def _read(client: FrankEnergie, method: str, site: Any) -> Any:
     """Exercise the public SDK method, including the existing charger date argument."""
+    if method == "period_usage_and_costs":
+        return await client.period_usage_and_costs(site, "2025", include_details=True)
+    if method == "weighted_average_prices_for_year":
+        return await client.weighted_average_prices_for_year(site, "2025")
     if method == "enode_chargers":
         return await client.enode_chargers(site, date(2025, 1, 1))
     return await getattr(client, method)(site_reference=site)
@@ -80,7 +84,8 @@ async def test_legacy_call_has_no_site_variable_or_argument(method: str) -> None
     query = send.await_args.args[0]
     assert query.variables == {}
     assert "siteReference" not in query.query
-    assert f"query {query.operation_name} {{" in query.query and f"{root} {{" in query.query
+    assert f"query {query.operation_name} {{" in query.query
+    assert f"{root} {{" in query.query
 
 
 @pytest.mark.asyncio
@@ -180,12 +185,7 @@ async def test_private_provider_errors_do_not_leak(
             caplog.at_level(logging.DEBUG, logger="python_frank_energie"),
             pytest.raises(FrankEnergieException) as raised,
         ):
-            if method == "period_usage_and_costs":
-                await client.period_usage_and_costs(site, "2025", include_details=True)
-            elif method == "weighted_average_prices_for_year":
-                await client.weighted_average_prices_for_year(site, "2025")
-            else:
-                await _read(client, method, site)
+            await _read(client, method, site)
     cause = raised.value.__cause__ if method == "period_usage_and_costs" else raised.value
     if failure == "mixed":
         assert isinstance(cause, AuthRequiredException)
