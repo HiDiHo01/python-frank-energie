@@ -5362,57 +5362,70 @@ class SmartPvSystemSummary(DictLikeMixin):
 
 @dataclass
 class UserSmartFeedInStatus(DictLikeMixin):
-    """Smart feed-in service status."""
+    """Keep Smart Feed-In flags even when the provider returns null user metadata."""
 
     has_accepted_terms: bool
     is_activated: bool
     is_app_onboarding_available: bool
     is_available_in_country: bool
-    user_created_at: datetime
-    user_id: str
+    user_created_at: datetime | None
+    user_id: str | None
+
+    @staticmethod
+    def _flag(payload: Mapping[str, object], key: str) -> bool:
+        """Read a selected boolean without coercing missing or malformed values."""
+        value = payload.get(key)
+        if not isinstance(value, bool):
+            raise ValueError(f"Missing or invalid {key} in UserSmartFeedIn.")
+        return value
+
+    @staticmethod
+    def _created_at(value: object) -> datetime | None:
+        """Preserve null and normalize an offset-aware timestamp without exposing its contents."""
+        if value is None:
+            return None
+        message = "Invalid userCreatedAt in UserSmartFeedIn."
+        if not isinstance(value, str):
+            raise ValueError(message)
+        try:
+            parsed = datetime.fromisoformat(value)
+            if parsed.utcoffset() is not None:
+                return parsed.astimezone(ZoneInfo("UTC"))
+        except (ValueError, OverflowError):
+            raise ValueError(message) from None
+        raise ValueError(message)
 
     @classmethod
     def from_dict(cls, data: dict[str, object]) -> UserSmartFeedInStatus | None:
-        """Parse the ``UserSmartFeedIn`` GraphQL response.
-
-        Returns ``None`` when the API reports no feed-in contract for this
-        user (i.e. ``userSmartFeedIn`` is ``null`` in the response).  We do
-        NOT attempt a feature-flag pre-flight check before calling this
-        endpoint because there is no field in the user or connection data that
-        reliably indicates feed-in eligibility.  Returning ``None`` here is
-        the correct sentinel value; the coordinator treats it as "feature not
-        available for this user" without logging an error.
-        """
-        if "errors" in data and data["errors"] != []:
+        """Return None only for an explicit null root in a successful response."""
+        if not isinstance(data, Mapping) or ("errors" in data and data["errors"] != []):
             raise RequestException("Invalid or failed UserSmartFeedIn response.")
 
         root = data.get("data")
         if not isinstance(root, Mapping) or "userSmartFeedIn" not in root:
             raise RequestException("Missing 'userSmartFeedIn' in response.")
 
-        payload = root.get("userSmartFeedIn")
+        payload = root["userSmartFeedIn"]
         if payload is None:
-            # API returns null for users without a feed-in contract.
             return None
 
         if not isinstance(payload, Mapping):
             raise RequestException("Unexpected userSmartFeedIn payload type")
 
-        user_created_at_raw = payload.get("userCreatedAt")
-        try:
-            user_created_at = _parse_datetime(user_created_at_raw if isinstance(user_created_at_raw, str) else None)
-        except ValueError:
-            raise ValueError("Invalid userCreatedAt in UserSmartFeedIn.") from None
-        if user_created_at is None:
-            raise ValueError("Missing userCreatedAt in UserSmartFeedIn.")
+        for key in ("userCreatedAt", "userId"):
+            if key not in payload:
+                raise ValueError(f"Missing {key} in UserSmartFeedIn.")
+        user_id = payload["userId"]
+        if user_id is not None and (not isinstance(user_id, str) or not user_id.strip()):
+            raise ValueError("Invalid userId in UserSmartFeedIn.")
 
         return cls(
-            has_accepted_terms=payload["hasAcceptedTerms"],
-            is_activated=payload["isActivated"],
-            is_app_onboarding_available=payload["isAppOnboardingAvailable"],
-            is_available_in_country=payload["isAvailableInCountry"],
-            user_created_at=user_created_at,
-            user_id=payload["userId"],
+            has_accepted_terms=cls._flag(payload, "hasAcceptedTerms"),
+            is_activated=cls._flag(payload, "isActivated"),
+            is_app_onboarding_available=cls._flag(payload, "isAppOnboardingAvailable"),
+            is_available_in_country=cls._flag(payload, "isAvailableInCountry"),
+            user_created_at=cls._created_at(payload["userCreatedAt"]),
+            user_id=user_id,
         )
 
 

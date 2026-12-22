@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
-from datetime import date
+from datetime import UTC, date, datetime
 from typing import TYPE_CHECKING, Any
 from unittest.mock import AsyncMock, patch
 from urllib.parse import urlsplit
@@ -21,6 +21,7 @@ from python_frank_energie.exceptions import (
     RequestException,
     SmartFeedInNotEnabledException,
 )
+from python_frank_energie.models import UserSmartFeedInStatus
 
 if TYPE_CHECKING:
     from aresponses import ResponsesMockServer
@@ -196,12 +197,108 @@ async def test_private_provider_errors_do_not_leak(
     aresponses.assert_plan_strictly_followed()
 
 
+def _feed_in_status(**overrides: object) -> dict[str, object]:
+    """Build a synthetic status with explicit null user metadata."""
+    return {
+        "hasAcceptedTerms": False,
+        "isActivated": False,
+        "isAppOnboardingAvailable": True,
+        "isAvailableInCountry": True,
+        "userCreatedAt": None,
+        "userId": None,
+        **overrides,
+    }
+
+
 @pytest.mark.asyncio
-@pytest.mark.parametrize("value", [None, "private-timestamp-marker"])
-async def test_invalid_feed_in_timestamp_is_private(value: str | None) -> None:
+@pytest.mark.parametrize("site", [None, "site-a"])
+@pytest.mark.parametrize("activated", [False, True])
+async def test_feed_in_null_user_fields_preserve_status(
+    site: str | None, activated: bool, aresponses: ResponsesMockServer
+) -> None:
+    """Exercise both scopes through the HTTP transport without inferring activation from null metadata."""
+    payload = {"data": {"userSmartFeedIn": _feed_in_status(isActivated=activated)}}
+    aresponses.add(
+        urlsplit(FrankEnergie.DATA_URL).netloc,
+        "/",
+        "POST",
+        aresponses.Response(text=json.dumps(payload), status=200, headers={"Content-Type": "application/json"}),
+    )
+    async with aiohttp.ClientSession() as session:
+        client = FrankEnergie(session, auth_token="synthetic-token")
+        status = await client.user_smart_feed_in(site_reference=site)
+    aresponses.assert_plan_strictly_followed()
+    assert isinstance(status, UserSmartFeedInStatus)
+    assert status.is_activated is activated
+    assert status.has_accepted_terms is False
+    assert status.is_available_in_country is True
+    assert status.is_app_onboarding_available is True
+    assert status.user_created_at is None and status["userCreatedAt"] is None
+    assert status.user_id is None and status.get("userId", "missing") is None
+
+
+@pytest.mark.parametrize(
+    ("created", "identifier"),
+    [(None, "synthetic"), ("2025-03-01T01:00:00+01:00", None), ("2025-03-01T00:00:00Z", "synthetic")],
+)
+def test_feed_in_metadata_preserves_each_value(created: str | None, identifier: str | None) -> None:
+    """Keep independently populated fields and preserve the instant of an offset timestamp."""
+    record = _feed_in_status(userCreatedAt=created, userId=identifier)
+    status = UserSmartFeedInStatus.from_dict({"data": {"userSmartFeedIn": record}})
+    assert status is not None
+    assert status.user_created_at == (datetime(2025, 3, 1, tzinfo=UTC) if created else None)
+    assert status.user_id == identifier
+
+
+@pytest.mark.parametrize("key", list(_feed_in_status()))
+def test_feed_in_missing_key_is_not_null(key: str) -> None:
+    """Require every selected key even if a field can be null."""
+    record = _feed_in_status()
+    del record[key]
+    with pytest.raises(ValueError, match=key):
+        UserSmartFeedInStatus.from_dict({"data": {"userSmartFeedIn": record}})
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        {"data": {"userSmartFeedIn": []}},
+        {"data": {"userSmartFeedIn": _feed_in_status()}, "errors": None},
+        {"data": {"userSmartFeedIn": _feed_in_status()}, "errors": [{"message": "private-marker"}]},
+    ],
+)
+def test_feed_in_failed_envelope_never_yields_status(response: dict[str, object]) -> None:
+    """Keep invalid roots and GraphQL failures distinct from a nullable status."""
+    with pytest.raises(RequestException) as raised:
+        UserSmartFeedInStatus.from_dict(response)
+    assert "private-marker" not in str(raised.value)
+
+
+@pytest.mark.parametrize("value", ["", "  ", False, 0, [], {"private-id-marker": 1}])
+def test_invalid_feed_in_user_id_is_private(value: object) -> None:
+    """Reject malformed identifiers without disclosing their value."""
+    record = _feed_in_status(userId=value)
+    with pytest.raises(ValueError, match="userId") as raised:
+        UserSmartFeedInStatus.from_dict({"data": {"userSmartFeedIn": record}})
+    assert "private-id-marker" not in str(raised.value)
+
+
+@pytest.mark.parametrize("value", [None, "false", 0])
+def test_feed_in_invalid_activation_is_not_false(value: object) -> None:
+    """Reject an invalid flag even when both user fields are null."""
+    record = _feed_in_status(isActivated=value)
+    with pytest.raises(ValueError, match="isActivated"):
+        UserSmartFeedInStatus.from_dict({"data": {"userSmartFeedIn": record}})
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "value", ["private-timestamp-marker", "", "  ", False, 0, {}, "2025-03-01T00:00:00", "0001-01-01T00:00:00+01:00"]
+)
+async def test_invalid_feed_in_timestamp_is_private(value: object) -> None:
     """Exclude the provider's raw timestamp even when parsing fails."""
     client = FrankEnergie(auth_token="synthetic-token")
-    payload = {"data": {"userSmartFeedIn": {"userCreatedAt": value}}}
+    payload = {"data": {"userSmartFeedIn": _feed_in_status(userCreatedAt=value)}}
     with (
         patch.object(client, "_query", new_callable=AsyncMock, return_value=payload),
         pytest.raises(ValueError, match="userCreatedAt") as raised,
