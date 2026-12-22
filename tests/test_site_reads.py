@@ -233,8 +233,10 @@ async def test_feed_in_null_user_fields_preserve_status(
     assert status.has_accepted_terms is False
     assert status.is_available_in_country is True
     assert status.is_app_onboarding_available is True
-    assert status.user_created_at is None and status["userCreatedAt"] is None
-    assert status.user_id is None and status.get("userId", "missing") is None
+    assert status.user_created_at is None
+    assert status["userCreatedAt"] is None
+    assert status.user_id is None
+    assert status.get("userId", "missing") is None
 
 
 @pytest.mark.parametrize(
