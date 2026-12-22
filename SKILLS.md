@@ -305,6 +305,8 @@ zensical serve
   `userCreatedAt` and `userId` set to null. Retain the flags and require
   the selected keys. Exercise both activation states with synthetic data.
   Record only field types and presence when diagnosing provider responses.
+  Check offset-free timestamps against the base parser. Keep its UTC
+  interpretation and convert explicit offsets with `astimezone()`.
 - Use a separate parser for substantial new data models rather than
   increasing the complexity of a large unrelated parser. Export public
   classes, document the result contract, and test authentication, argument

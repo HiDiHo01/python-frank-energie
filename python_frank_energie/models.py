@@ -5381,7 +5381,7 @@ class UserSmartFeedInStatus(DictLikeMixin):
 
     @staticmethod
     def _created_at(value: object) -> datetime | None:
-        """Preserve null and normalize an offset-aware timestamp without exposing its contents."""
+        """Preserve null, assume UTC for legacy naive values and convert explicit offsets."""
         if value is None:
             return None
         message = "Invalid userCreatedAt in UserSmartFeedIn."
@@ -5389,11 +5389,12 @@ class UserSmartFeedInStatus(DictLikeMixin):
             raise ValueError(message)
         try:
             parsed = datetime.fromisoformat(value)
-            if parsed.utcoffset() is not None:
-                return parsed.astimezone(ZoneInfo("UTC"))
+            utc = ZoneInfo("UTC")
+            if parsed.utcoffset() is None:
+                return parsed.replace(tzinfo=utc)
+            return parsed.astimezone(utc)
         except (ValueError, OverflowError):
             raise ValueError(message) from None
-        raise ValueError(message)
 
     @classmethod
     def from_dict(cls, data: dict[str, object]) -> UserSmartFeedInStatus | None:

@@ -33,9 +33,10 @@ account and site requests.
 | Missing selected field or invalid field value | `ValueError` without raw provider values |
 
 Both metadata keys must be present. A populated identifier must be
-nonblank. A populated timestamp must include an offset or `Z`. The SDK
-converts it to UTC while preserving the instant. Tests also cover mixed
-null and populated fields using synthetic examples.
+nonblank. The SDK keeps the existing UTC interpretation of ISO timestamps
+without an offset. It converts timestamps with an explicit offset to UTC
+while preserving the instant. Tests also cover mixed null and populated
+fields using synthetic examples.
 
 ## Inventory: `smart_pv_systems()`
 

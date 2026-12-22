@@ -250,6 +250,21 @@ def test_feed_in_metadata_preserves_each_value(created: str | None, identifier: 
     assert status.user_id == identifier
 
 
+@pytest.mark.asyncio
+@pytest.mark.parametrize("site", [None, "site-a"])
+async def test_feed_in_timestamp_without_offset_keeps_legacy_utc(site: str | None) -> None:
+    """Keep the original UTC interpretation for offset-free timestamps in both scopes."""
+    client = FrankEnergie(auth_token="synthetic-token")
+    record = _feed_in_status(userCreatedAt="2025-03-01T01:02:03.456", userId="synthetic", isActivated=True)
+    payload = {"data": {"userSmartFeedIn": record}}
+    with patch.object(client, "_query", new_callable=AsyncMock, return_value=payload) as send:
+        status = await client.user_smart_feed_in(site_reference=site)
+    send.assert_awaited_once()
+    assert status is not None
+    assert status.is_activated is True
+    assert status.user_created_at == datetime(2025, 3, 1, 1, 2, 3, 456000, tzinfo=UTC)
+
+
 @pytest.mark.parametrize("key", list(_feed_in_status()))
 def test_feed_in_missing_key_is_not_null(key: str) -> None:
     """Require every selected key even if a field can be null."""
@@ -293,7 +308,7 @@ def test_feed_in_invalid_activation_is_not_false(value: object) -> None:
 
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
-    "value", ["private-timestamp-marker", "", "  ", False, 0, {}, "2025-03-01T00:00:00", "0001-01-01T00:00:00+01:00"]
+    "value", ["private-timestamp-marker", "", "  ", False, 0, {}, "2025-02-29T00:00:00", "0001-01-01T00:00:00+01:00"]
 )
 async def test_invalid_feed_in_timestamp_is_private(value: object) -> None:
     """Exclude the provider's raw timestamp even when parsing fails."""
