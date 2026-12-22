@@ -35,6 +35,7 @@ from ._enode_models import (
     VehicleInformation,
     VehicleIntervention,
 )
+from ._insights import ProvisionalValue, granularity, provisional_value, usage_number, usage_text
 from ._model_support import _UTC_SUFFIX, DictLikeMixin, _parse_datetime, _parse_iso_datetime, _safe_float
 from .domain import PowerDeliveryState as PowerDeliveryState
 from .domain import (
@@ -806,70 +807,75 @@ class UsageItem:
     usage: float
     costs: float
     unit: str
+    costs_provisional: ProvisionalValue = None
+    granularity: str | None = None
 
     @staticmethod
-    def from_dict(data: dict[str, Any]) -> UsageItem:
-        """Create a UsageItem object from a dictionary."""
-        try:
-            usage = _safe_float(data["usage"])
-            costs = _safe_float(data["costs"])
-            if usage is None or costs is None:
-                raise ValueError(f"Invalid usage/costs value in UsageItem data: {data}")
-            return UsageItem(
-                date=str(data["date"]),
-                from_time=str(data["from"]),
-                till_time=str(data["till"]),
-                usage=usage,
-                costs=costs,
-                unit=str(data["unit"]),
-            )
-        except KeyError as e:
-            raise ValueError(f"Missing field {e.args[0]} in UsageItem data: {data}") from e
-        except (ValueError, TypeError) as e:
-            raise ValueError(f"Error converting UsageItem data: {e}, data: {data}") from e
+    def from_dict(data: dict[str, Any], *, require_details: bool = False) -> UsageItem:
+        """Read a usage interval without converting absent or invalid amounts to zero."""
+        if not isinstance(data, dict):
+            raise ValueError("Invalid PeriodUsageAndCosts item.")
+        usage = usage_number(data, "usage", strict=require_details)
+        costs = usage_number(data, "costs", strict=require_details)
+        if usage is None or costs is None:
+            raise ValueError("Invalid usage or costs in PeriodUsageAndCosts item.")
+        return UsageItem(
+            date=usage_text(data, "date", strict=require_details),
+            from_time=usage_text(data, "from", strict=require_details),
+            till_time=usage_text(data, "till", strict=require_details),
+            usage=usage,
+            costs=costs,
+            unit=usage_text(data, "unit", strict=require_details),
+            costs_provisional=provisional_value(data, "costsProvisional", required=require_details),
+            granularity=granularity(data, required=require_details),
+        )
 
 
 @dataclass
 class EnergyCategory:
-    """Represents an energy category such as gas, electricity, or feed-in."""
+    """Represent provider totals and intervals for gas, electricity or feed-in."""
 
     usage_total: float | None
     costs_total: float | None
     unit: str
     items: list[UsageItem]
-    # costs_this_month: float = 0.0
+    costs_total_provisional: ProvisionalValue = None
 
     @staticmethod
-    def from_dict(data: dict[str, Any]) -> EnergyCategory:
-        """Create an EnergyCategory object from a dictionary."""
-        _LOGGER.debug("EnergyCategory.from_dict() called with data: %s", data)
-        try:
-            if data is None:
-                # return EnergyCategory(usage_total=0.00, costs_total=0.00, unit="", items=[])
-                # TODO: Check if this is the correct behavior
-                return None
+    def from_dict(data: dict[str, Any] | None, *, require_details: bool = False) -> EnergyCategory | None:
+        """Allow null products while requiring a real item list in detailed responses."""
+        if data is None:
+            return None
+        if not isinstance(data, dict):
+            raise ValueError("Invalid PeriodUsageAndCosts category.")
+        entries = data.get("items")
+        if entries is None and not require_details:
+            entries = []
+        if not isinstance(entries, list):
+            raise ValueError("Missing or invalid 'items' in PeriodUsageAndCosts.")
+        return EnergyCategory(
+            usage_total=usage_number(data, "usageTotal", strict=require_details),
+            costs_total=usage_number(data, "costsTotal", strict=require_details),
+            unit=usage_text(data, "unit", strict=require_details),
+            items=[UsageItem.from_dict(item, require_details=require_details) for item in entries],
+            costs_total_provisional=provisional_value(data, "costsTotalProvisional", required=require_details),
+        )
 
-            usage_val = data.get("usageTotal")
-            usage_total = _safe_float(usage_val) if usage_val is not None else None
 
-            costs_val = data.get("costsTotal")
-            costs_total = _safe_float(costs_val) if costs_val is not None else None
-
-            return EnergyCategory(
-                usage_total=usage_total,
-                costs_total=costs_total,
-                unit=str(data["unit"]),
-                items=[UsageItem.from_dict(item) for item in data.get("items", []) or []],
-            )
-        except KeyError as e:
-            raise ValueError(f"Missing field {e.args[0]} in EnergyCategory data: {data}") from e
-        except (ValueError, TypeError) as e:
-            raise ValueError(f"Error converting EnergyCategory data: {e}, data: {data}") from e
+def _validate_usage_errors(errors: object, *, require_details: bool) -> None:
+    """Keep legacy partial data after transport classification, but reject malformed errors."""
+    if not isinstance(errors, list) or (require_details and errors):
+        raise RequestException("Invalid or failed PeriodUsageAndCosts response.")
+    for error in errors:
+        message = error.get("message") if isinstance(error, dict) else None
+        # Blank messages were unclassified on the legacy path and still allow usable data.
+        if not isinstance(message, str):
+            raise RequestException("Invalid PeriodUsageAndCosts error entry.")
 
 
 @dataclass
 class PeriodUsageAndCosts:
-    """Contains the usage and costs of gas, electricity, and feed-in for a period."""
+    """Contain the usage and costs of gas, electricity and feed-in for a period."""
 
     _id: str
     gas: EnergyCategory | None
@@ -877,33 +883,35 @@ class PeriodUsageAndCosts:
     feed_in: EnergyCategory | None
 
     @staticmethod
-    def from_dict(data: dict[str, object]) -> PeriodUsageAndCosts | None:
-        """Parse usage and costs data."""
-        try:
-            input_data = data.get("data")
-            if not isinstance(input_data, dict):
-                raise RequestException("Missing 'data' in response")
+    def from_dict(data: dict[str, object], *, require_details: bool = False) -> PeriodUsageAndCosts | None:
+        """Read legacy partial results or require a complete, error-free detailed selection."""
+        if not isinstance(data, dict):
+            raise RequestException("Invalid PeriodUsageAndCosts response.")
+        _validate_usage_errors(data.get("errors", []), require_details=require_details)
+        payload = data.get("data")
+        if not isinstance(payload, dict):
+            raise RequestException("Missing 'data' in response")
+        period = payload.get("periodUsageAndCosts")
+        if not isinstance(period, dict):
+            if require_details:
+                raise RequestException("Missing or invalid 'periodUsageAndCosts' in response.")
+            return None
 
-            period_data = input_data.get("periodUsageAndCosts")
-            if not isinstance(period_data, dict):
+        def category(name: str) -> EnergyCategory | None:
+            """Distinguish null categories from missing selections in detailed results."""
+            if require_details and name not in period:
+                raise RequestException(f"Missing '{name}' in PeriodUsageAndCosts response.")
+            value = period.get(name)
+            if not require_details and not value:
                 return None
+            return EnergyCategory.from_dict(value, require_details=require_details)
 
-            # Handle cases where gas, electricity, or feed_in data is None
-            gas_data = period_data.get("gas") if period_data.get("gas") is not None else None
-            feed_in_data = period_data.get("feedIn") if period_data.get("feedIn") is not None else None
-            electricity_data = period_data.get("electricity") if period_data.get("electricity") is not None else None
-
-            # If any of the required data is missing, the field will be set to None
-            return PeriodUsageAndCosts(
-                _id=str(period_data["_id"]),
-                gas=EnergyCategory.from_dict(gas_data) if gas_data else None,
-                electricity=EnergyCategory.from_dict(electricity_data) if electricity_data else None,
-                feed_in=EnergyCategory.from_dict(feed_in_data) if feed_in_data else None,
-            )
-        except KeyError as e:
-            raise ValueError(f"Missing field {e.args[0]} in PeriodUsageAndCosts data: {data}") from e
-        except (ValueError, TypeError) as e:
-            raise ValueError(f"Error converting PeriodUsageAndCosts data: {e}, data: {data}") from e
+        return PeriodUsageAndCosts(
+            _id=usage_text(period, "_id", strict=require_details),
+            gas=category("gas"),
+            electricity=category("electricity"),
+            feed_in=category("feedIn"),
+        )
 
 
 @dataclass(slots=True)
@@ -5357,59 +5365,71 @@ class SmartPvSystemSummary(DictLikeMixin):
 
 @dataclass
 class UserSmartFeedInStatus(DictLikeMixin):
-    """Smart feed-in service status."""
+    """Keep Smart Feed-In flags even when the provider returns null user metadata."""
 
     has_accepted_terms: bool
     is_activated: bool
     is_app_onboarding_available: bool
     is_available_in_country: bool
-    user_created_at: datetime
-    user_id: str
+    user_created_at: datetime | None
+    user_id: str | None
+
+    @staticmethod
+    def _flag(payload: Mapping[str, object], key: str) -> bool:
+        """Read a selected boolean without coercing missing or malformed values."""
+        value = payload.get(key)
+        if not isinstance(value, bool):
+            raise ValueError(f"Missing or invalid {key} in UserSmartFeedIn.")
+        return value
+
+    @staticmethod
+    def _created_at(value: object) -> datetime | None:
+        """Preserve null, assume UTC for legacy naive values and convert explicit offsets."""
+        if value is None:
+            return None
+        message = "Invalid userCreatedAt in UserSmartFeedIn."
+        if not isinstance(value, str):
+            raise ValueError(message)
+        try:
+            parsed = datetime.fromisoformat(value)
+            utc = ZoneInfo("UTC")
+            if parsed.utcoffset() is None:
+                return parsed.replace(tzinfo=utc)
+            return parsed.astimezone(utc)
+        except (ValueError, OverflowError):
+            raise ValueError(message) from None
 
     @classmethod
     def from_dict(cls, data: dict[str, object]) -> UserSmartFeedInStatus | None:
-        """Parse the ``UserSmartFeedIn`` GraphQL response.
-
-        Returns ``None`` when the API reports no feed-in contract for this
-        user (i.e. ``userSmartFeedIn`` is ``null`` in the response).  We do
-        NOT attempt a feature-flag pre-flight check before calling this
-        endpoint because there is no field in the user or connection data that
-        reliably indicates feed-in eligibility.  Returning ``None`` here is
-        the correct sentinel value; the coordinator treats it as "feature not
-        available for this user" without logging an error.
-        """
-        if errors := data.get("errors"):
-            message = (
-                errors[0].get("message")
-                if isinstance(errors, list) and errors and isinstance(errors[0], dict)
-                else "Unknown error"
-            )
-            raise RequestException(str(message))
+        """Return None only for an explicit null root in a successful response."""
+        if not isinstance(data, Mapping) or ("errors" in data and data["errors"] != []):
+            raise RequestException("Invalid or failed UserSmartFeedIn response.")
 
         root = data.get("data")
-        if not isinstance(root, Mapping):
-            raise RequestException("Missing 'data' in userSmartFeedIn response")
+        if not isinstance(root, Mapping) or "userSmartFeedIn" not in root:
+            raise RequestException("Missing 'userSmartFeedIn' in response.")
 
-        payload = root.get("userSmartFeedIn")
+        payload = root["userSmartFeedIn"]
         if payload is None:
-            # API returns null for users without a feed-in contract.
             return None
 
         if not isinstance(payload, Mapping):
             raise RequestException("Unexpected userSmartFeedIn payload type")
 
-        user_created_at_raw = payload["userCreatedAt"]
-        user_created_at = _parse_datetime(user_created_at_raw if isinstance(user_created_at_raw, str) else None)
-        if user_created_at is None:
-            raise ValueError(f"Invalid or missing userCreatedAt: {user_created_at_raw!r}")
+        for key in ("userCreatedAt", "userId"):
+            if key not in payload:
+                raise ValueError(f"Missing {key} in UserSmartFeedIn.")
+        user_id = payload["userId"]
+        if user_id is not None and (not isinstance(user_id, str) or not user_id.strip()):
+            raise ValueError("Invalid userId in UserSmartFeedIn.")
 
         return cls(
-            has_accepted_terms=payload["hasAcceptedTerms"],
-            is_activated=payload["isActivated"],
-            is_app_onboarding_available=payload["isAppOnboardingAvailable"],
-            is_available_in_country=payload["isAvailableInCountry"],
-            user_created_at=user_created_at,
-            user_id=payload["userId"],
+            has_accepted_terms=cls._flag(payload, "hasAcceptedTerms"),
+            is_activated=cls._flag(payload, "isActivated"),
+            is_app_onboarding_available=cls._flag(payload, "isAppOnboardingAvailable"),
+            is_available_in_country=cls._flag(payload, "isAvailableInCountry"),
+            user_created_at=cls._created_at(payload["userCreatedAt"]),
+            user_id=user_id,
         )
 
 

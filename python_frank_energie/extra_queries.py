@@ -1,35 +1,54 @@
 """Read-only GraphQL selections and conservative response validation.
 
 These five selections originated from historical comments in frank_energie.py.
-They have not been verified against a current provider schema. Keep returned
+The Android client also binds Smart Charging to a site. Keep returned
 values unchanged and distinguish explicit nulls from malformed responses.
 """
 
 from __future__ import annotations
 
+from dataclasses import dataclass
+
 from .exceptions import RequestException
 
-USER_SMART_CHARGING_QUERY = """
-    query UserSmartCharging {
-        userSmartCharging {
-            isActivated
-            provider
-            userCreatedAt
-            userId
-            isAvailableInCountry
-            needsSubscription
-            subscription {
-                startDate
-                endDate
-                id
-                proposition {
-                    product
-                    countryCode
-                }
-            }
+
+@dataclass(frozen=True, slots=True)
+class SiteRead:
+    """Share one fixed selection between account and site-specific reads."""
+
+    operation_name: str
+    root: str
+    fields: str
+
+    def document(self, *, scoped: bool = False) -> str:
+        """Build a document from SDK constants only, keeping the site in variables."""
+        declaration = "($siteReference: String!)" if scoped else ""
+        argument = "(siteReference: $siteReference)" if scoped else ""
+        return f"query {self.operation_name}{declaration} {{ {self.root}{argument} {{ {self.fields} }} }}"
+
+
+USER_SMART_CHARGING = SiteRead(
+    "UserSmartCharging",
+    "userSmartCharging",
+    """
+    isActivated
+    provider
+    userCreatedAt
+    userId
+    isAvailableInCountry
+    needsSubscription
+    subscription {
+        startDate
+        endDate
+        id
+        proposition {
+            product
+            countryCode
         }
     }
-"""
+    """,
+)
+USER_SMART_CHARGING_QUERY = USER_SMART_CHARGING.document()
 
 APP_VERSION_QUERY = """
     query AppVersion {

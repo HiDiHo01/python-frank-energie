@@ -36,6 +36,94 @@ automatic `RenewToken` requests are redacted at the same transport boundary,
 while recognized authentication, refresh-token and rate-limit categories
 retain their existing classifications.
 
+## Annual Insights
+
+Pass credentials and a site reference at runtime. Both reads below send
+`date: "2025"` and the selected site as GraphQL variables.
+
+```python
+from python_frank_energie import FrankEnergie, PeriodUsageAndCosts, WeightedAveragePrices
+
+
+async def annual_insights(
+    username: str, password: str, site_reference: str
+) -> tuple[WeightedAveragePrices, PeriodUsageAndCosts]:
+    """Read the site's reported prices and usage for 2025."""
+    async with FrankEnergie() as api:
+        await api.login(username, password)
+        prices = await api.weighted_average_prices_for_year(site_reference, year="2025")
+        usage = await api.period_usage_and_costs(site_reference, start_date="2025", include_details=True)
+        return prices, usage
+```
+
+Each method sends one Insights request. Login is separate, and the client
+can send a `RenewToken` request before either read if the access token
+needs renewal. The SDK preserves the provider's order and
+any gaps, including partial years. Use the original `from_time` and
+`till_time` values when assigning a period to a local month. Local midnight
+on 1 January in Amsterdam can be 23:00 UTC on 31 December. The SDK leaves
+import, feed-in and gas separate and never estimates missing consumption.
+
+`weighted_average_prices` still requires `month="YYYY-MM"`. Pass
+`include_details=True` for its detailed selection. The annual price method
+always requests details. The existing usage method accepts `YYYY`, `YYYY-MM`
+or `YYYY-MM-DD`. Both existing methods retain their original selection by
+default. The additional attributes default to `None` on legacy results.
+The two usage modes differ when the provider returns incomplete data.
+
+- The default usage read accepts missing categories and treats missing or
+  null `items` as an empty list. It keeps usable data alongside well-formed,
+  unclassified GraphQL errors after the transport checks for known failures.
+  The error message may be an empty or whitespace-only string. A missing
+  or non-string message fails validation.
+- Detailed usage requires every selected key, a list of items for each
+  populated category and an error-free GraphQL response. Null categories,
+  totals, provisional fields and granularity are preserved. Each usage
+  item requires finite numeric `usage` and `costs`, including genuine zero.
+- Weighted price reads require all selected keys and reject GraphQL errors.
+  Categories, prices, units and selected granularity may be explicitly null.
+  An empty item list is valid. A missing or null list fails validation.
+
+| Additional provider field | Attribute | Meaning |
+| --- | --- | --- |
+| `averageAllInPrice` | `average_all_in_price` | Nullable finite price on the category and its items |
+| `granularity` | `granularity` | Original nullable string on price and usage items |
+| `costsTotalProvisional` | `costs_total_provisional` | Original nullable scalar on the usage category |
+| `costsProvisional` | `costs_provisional` | Original nullable scalar on a usage item |
+
+Provisional values are passed through as JSON scalars. Both fields were
+booleans in the Dutch samples below. Their precise meaning and possible
+values for other contracts remain unverified. Avoid adding them to costs
+or coercing them to another type. Failed usage requests keep their
+`FrankEnergieException` wrapper with the underlying cause. Cancellation
+propagates on both methods.
+
+### Request evidence
+
+Static inspection on 2026-12-21 of Frank Energie Android **4.38.0 (318)**
+found the year format on the Insights screen. The detailed SDK selections
+match `WeightedAveragePrices` and `PeriodUsageAndCosts` in that build.
+Both declare `$date: String!` and `$siteReference: String!`. The screen
+enables annual weighted prices for dynamic contracts. Its variable-contract
+view enables weighted prices only for a month. The app's 12 chart positions
+do not establish a guaranteed item count.
+
+Two independent GraphQL runs on 2026-12-22 used the SDK selections for
+Dutch dynamic contracts. Both annual operations agreed on local start
+months in `Europe/Amsterdam`.
+
+| Year | Annual prices and usage (`P1M`) | Monthly price control (`P1D`) |
+| --- | --- | --- |
+| 2025 | All 12 electricity import months. Gas and feed-in were null. | 31 January items for import |
+| 2026 | November and December for import and feed-in. Gas was null. | 30 November items for each flow |
+
+Populated categories and items reported `KWH` and numeric all-in prices.
+The shared fields matched between basic and detailed annual usage and
+monthly price reads. A returned month can still be incomplete. The cause
+of absent months, populated gas results and support for other contracts
+remain open under [#332](https://github.com/HiDiHo01/python-frank-energie/issues/332).
+SDK tests use synthetic responses.
+
 ## Result models
 
 The models are exported from the package root as

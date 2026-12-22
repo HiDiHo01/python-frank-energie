@@ -286,6 +286,12 @@ zensical serve
 
 ## Add read-only GraphQL operations with unverified response fields
 
+- For a site-scoped variant, compare the emitted operation name, variable
+  declarations and root arguments against the observed request. Compare
+  nested selection paths separately against the existing SDK parser.
+  Verify both scopes with synthetic sites and assert that a failed site
+  request never falls back to an account query. An offline document match
+  cannot establish live support or the number of returned periods.
 - When a new GraphQL operation is supplied as a request but no live response
   exists, copy the operation name, selection set, and variable names exactly;
   use synthetic schema-shaped tests and clearly mark which semantics still
@@ -294,6 +300,13 @@ zensical serve
   separately from a missing field, malformed object, or GraphQL error.
   Reject non-finite and non-numeric price data, including booleans, and
   keep unknown units and timestamp formatting unchanged.
+- Test nullable enrollment metadata separately from a null root. For
+  `UserSmartFeedIn`, a 2026-12-22 check confirmed an object with both
+  `userCreatedAt` and `userId` set to null. Retain the flags and require
+  the selected keys. Exercise both activation states with synthetic data.
+  Record only field types and presence when diagnosing provider responses.
+  Check offset-free timestamps against the base parser. Keep its UTC
+  interpretation and convert explicit offsets with `astimezone()`.
 - Use a separate parser for substantial new data models rather than
   increasing the complexity of a large unrelated parser. Export public
   classes, document the result contract, and test authentication, argument
@@ -352,7 +365,9 @@ zensical serve
   price, and a 23-hour local day during Europe's spring DST transition.
   Test the real calendar boundary with invented identifiers and prices;
   never replace observed provider values with client-calculated averages.
-  Nonempty gas/feed-in and nullable prices remain unverified until observed.
+  Dutch checks on 2026-12-22 showed 12 monthly import items in one year
+  and two monthly import and feed-in items in another. Populated gas and
+  nullable prices remain unverified.
 
 ## Address pull request feedback
 

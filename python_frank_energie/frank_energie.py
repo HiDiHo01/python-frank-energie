@@ -25,8 +25,10 @@ from . import _graphql_transport
 from ._graphql_transport import (
     EXTRA_READ_QUERY_OPERATIONS,
     REDACTED_QUERY_OPERATIONS,
+    SITE_READ_OPERATIONS,
     SMART_HVAC_QUERY_OPERATIONS,
 )
+from ._insights import period_usage_document, weighted_prices_document
 from .exceptions import (
     AuthException,
     AuthRequiredException,
@@ -51,13 +53,15 @@ from .extra_queries import (
     APP_VERSION_QUERY,
     TREE_CERTIFICATES_QUERY,
     USER_REWARDS_DATA_QUERY,
-    USER_SMART_CHARGING_QUERY,
+    USER_SMART_CHARGING,
+    SiteRead,
     app_version_response,
     optional_record,
     optional_records,
     rewards_response,
     smart_charging_response,
 )
+from .extra_queries import USER_SMART_CHARGING_QUERY as USER_SMART_CHARGING_QUERY
 from .models import (
     Authentication,
     ContractPriceResolutionChangeResult,
@@ -338,6 +342,12 @@ class _MonthSummaryReadingsUnavailable(FrankEnergieException):
 
 class _MonthInsightsReadingsUnavailable(FrankEnergieException):
     """Signal that the API explicitly reported missing MonthInsights meter readings."""
+
+
+def _validate_site_reference(site_reference: str) -> None:
+    """Reject blank references without normalizing valid provider identifiers."""
+    if not isinstance(site_reference, str) or not site_reference.strip():
+        raise ValueError("The 'site_reference' must be a nonempty string.")
 
 
 class FrankEnergieQuery:
@@ -648,7 +658,7 @@ class FrankEnergie:
             raise RequestException("Invalid Smart HVAC GraphQL response: expected an object")
         if operation_name == "WeightedAveragePrices" and not isinstance(response, dict):
             raise RequestException("Invalid WeightedAveragePrices GraphQL response: expected an object")
-        if operation_name in EXTRA_READ_QUERY_OPERATIONS and not isinstance(response, dict):
+        if operation_name in EXTRA_READ_QUERY_OPERATIONS | SITE_READ_OPERATIONS and not isinstance(response, dict):
             raise RequestException(f"Invalid {operation_name} GraphQL response: expected an object")
         if operation_name == "MonthInsights" and not isinstance(response, dict):
             raise RequestException("Invalid MonthInsights GraphQL response: expected an object")
@@ -799,11 +809,7 @@ class FrankEnergie:
         is_smart_hvac = operation_name in SMART_HVAC_QUERY_OPERATIONS
         if is_smart_hvac and "errors" in response and not isinstance(errors_obj, list):
             raise RequestException("Invalid Smart HVAC GraphQL error structure")
-        if (
-            operation_name in {"WeightedAveragePrices", "RenewToken", "MonthInsights"} | EXTRA_READ_QUERY_OPERATIONS
-            and "errors" in response
-            and not isinstance(errors_obj, list)
-        ):
+        if operation_name in REDACTED_QUERY_OPERATIONS and "errors" in response and not isinstance(errors_obj, list):
             raise RequestException(f"Invalid {operation_name} GraphQL error structure") from None
         if not errors_obj:
             return None
@@ -943,10 +949,9 @@ class FrankEnergie:
                 suppress_response_logging=suppress_unhandled_logging,
             )
 
-        if operation_name in {"WeightedAveragePrices", "RenewToken", "MonthInsights"}:
+        if operation_name in REDACTED_QUERY_OPERATIONS:
             self._handle_redacted_graphql_error(message, operation_name)
-            # Unknown weighted-price errors are rejected by the result parser,
-            # after earlier recognized errors retain their response-order precedence.
+            # Defer unknown errors to the result parser so later recognized errors retain precedence.
             return
 
         if message.startswith(("No marketprices found for segment", "No reading dates found for user")):
@@ -1257,7 +1262,7 @@ class FrankEnergie:
 
         Args:
             site_reference: The site reference for which to retrieve the enode charger information.
-            start_date: The start date for filtering the enode charger information.
+            start_date: Retained for compatibility. The provider inventory has no date argument.
 
         Returns:
             The enode charger information, only when the API explicitly supplies a complete inventory.
@@ -1273,8 +1278,8 @@ class FrankEnergie:
 
         query = FrankEnergieQuery(
             """
-            query EnodeChargers {
-                enodeChargers {
+            query EnodeChargers($siteReference: String!) {
+                enodeChargers(siteReference: $siteReference) {
                     canSmartCharge
                     chargeSettings {
                         calculatedDeadline
@@ -2528,13 +2533,20 @@ class FrankEnergie:
             raise AuthRequiredException("Authentication is required.")
         return await self._query(FrankEnergieQuery(query_text, operation_name, {}))
 
-    async def user_smart_charging(self) -> dict[str, object] | None:
-        """Fetch Smart Charging enrollment details, preserving explicitly null results.
+    def _site_query(self, operation: SiteRead, site_reference: str | None) -> FrankEnergieQuery:
+        """Bind an optional site once, preserving the original unscoped request on omission."""
+        if not self.is_authenticated:
+            raise AuthRequiredException("Authentication is required.")
+        if site_reference is None:
+            return FrankEnergieQuery(operation.document(), operation.operation_name)
+        _validate_site_reference(site_reference)
+        return FrankEnergieQuery(
+            operation.document(scoped=True), operation.operation_name, {"siteReference": site_reference}
+        )
 
-        The GraphQL selection was observed in historical source comments;
-        its current provider availability must be independently verified.
-        """
-        response = await self._extra_read_query("UserSmartCharging", USER_SMART_CHARGING_QUERY)
+    async def user_smart_charging(self, *, site_reference: str | None = None) -> dict[str, object] | None:
+        """Fetch Smart Charging enrollment for the selected site or the legacy account scope."""
+        response = await self._query(self._site_query(USER_SMART_CHARGING, site_reference))
         return smart_charging_response(response)
 
     async def app_version(self) -> dict[str, object] | None:
@@ -3135,19 +3147,13 @@ class FrankEnergie:
         response = await self._query(query)
         return MarketPrices.from_userprices_dict(response, user_country)
 
-    async def weighted_average_prices(self, site_reference: str, month: str) -> WeightedAveragePrices:
-        """Fetch weighted market prices for a site and month (YYYY-MM).
-
-        The provider query uses a String! date argument; the observed request
-        format is a calendar month, not a day. No client-side prices are
-        calculated or inferred.
-        """
+    async def weighted_average_prices(
+        self, site_reference: str, month: str, *, include_details: bool = False
+    ) -> WeightedAveragePrices:
+        """Fetch weighted prices for YYYY-MM, optionally including all-in prices and granularity."""
         if not self.is_authenticated:
             raise AuthRequiredException("Authentication is required.")
-
-        if not isinstance(site_reference, str) or not site_reference.strip():
-            raise ValueError("The 'site_reference' must be a nonempty string.")
-
+        _validate_site_reference(site_reference)
         if not isinstance(month, str) or re.fullmatch(r"\d{4}-\d{2}", month) is None:
             raise ValueError("The 'month' must use YYYY-MM format, for example '2025-03'.")
 
@@ -3156,198 +3162,89 @@ class FrankEnergie:
         except ValueError as exc:
             raise ValueError("The 'month' must contain a valid calendar year and month.") from exc
 
+        return await self._weighted_prices(site_reference, month, include_details=include_details)
+
+    async def weighted_average_prices_for_year(self, site_reference: str, year: str) -> WeightedAveragePrices:
+        """Fetch the provider's detailed weighted prices for YYYY in one request."""
+        if not self.is_authenticated:
+            raise AuthRequiredException("Authentication is required.")
+        _validate_site_reference(site_reference)
+        if not isinstance(year, str) or re.fullmatch(r"\d{4}", year, flags=re.ASCII) is None or year == "0000":
+            raise ValueError("The 'year' must be a calendar year in YYYY format.")
+        return await self._weighted_prices(site_reference, year, include_details=True)
+
+    async def _weighted_prices(
+        self, site_reference: str, period: str, *, include_details: bool
+    ) -> WeightedAveragePrices:
+        """Send a single validated period without deriving or filling price intervals."""
+        if not isinstance(include_details, bool):
+            raise ValueError("The 'include_details' option must be a boolean.")
         query = FrankEnergieQuery(
-            """
-            query WeightedAveragePrices($date: String!, $siteReference: String!) {
-                weightedAveragePrices(date: $date, siteReference: $siteReference) {
-                    _id
-                    gas {
-                        averageMarketPrice
-                        averageMarketPricePlus
-                        perUnit
-                        items {
-                            _id
-                            date
-                            from
-                            till
-                            averageMarketPrice
-                            averageMarketPricePlus
-                            perUnit
-                        }
-                    }
-                    electricity {
-                        averageMarketPrice
-                        averageMarketPricePlus
-                        perUnit
-                        items {
-                            _id
-                            date
-                            from
-                            till
-                            averageMarketPrice
-                            averageMarketPricePlus
-                            perUnit
-                        }
-                    }
-                    feedIn {
-                        averageMarketPrice
-                        averageMarketPricePlus
-                        perUnit
-                        items {
-                            _id
-                            date
-                            from
-                            till
-                            averageMarketPrice
-                            averageMarketPricePlus
-                            perUnit
-                        }
-                    }
-                }
-            }
-            """,
+            weighted_prices_document(include_details=include_details),
             "WeightedAveragePrices",
-            {"date": month, "siteReference": site_reference},
+            {"date": period, "siteReference": site_reference},
         )
         response = await self._query(query)
-        return WeightedAveragePrices.from_dict(response)
+        return WeightedAveragePrices.from_dict(response, require_details=include_details)
 
     async def period_usage_and_costs(
         self,
         site_reference: str,
-        start_date: str,
-    ) -> "PeriodUsageAndCosts":
+        start_date: str | date,
+        *,
+        include_details: bool = False,
+    ) -> PeriodUsageAndCosts:
+        """Fetch usage and costs for YYYY, YYYY-MM or YYYY-MM-DD in one request.
+
+        Opt in to the provider's provisional fields and item granularity with
+        include_details. Request and parsing failures retain the SDK's
+        FrankEnergieException wrapper.
         """
-        Retrieve the usage and costs for a specific period and location.
-        This corresponds to the market price as shown on the invoice.
-
-        Args:
-            site_reference (str): The reference of the location.
-            start_date (str | datetime.date): The start date of the period for which the data should be retrieved.
-
-        Returns:
-            PeriodUsageAndCosts: The usage and costs of gas, electricity, and feed-in.
-
-        Raises:
-            AuthRequiredException: If authentication is missing.
-            FrankEnergieAPIException: If the API returns an error.
-            ValueError: If site_reference is empty or start_date is in the future.
-        """
-
         if not self.is_authenticated:
             raise AuthRequiredException("Authentication is required.")
-
-        if not site_reference:
+        if not isinstance(site_reference, str) or not site_reference.strip():
             raise ValueError("The 'site_reference' must not be empty.")
-
         if not start_date:
             raise ValueError("The 'start_date' is required.")
-
+        if not isinstance(include_details, bool):
+            raise ValueError("The 'include_details' option must be a boolean.")
         self._validate_start_date_format(start_date)
 
         query = FrankEnergieQuery(
-            """
-            query PeriodUsageAndCosts($date: String!, $siteReference: String!) {
-                periodUsageAndCosts(date: $date, siteReference: $siteReference) {
-                    _id
-                    gas{
-                        usageTotal
-                        costsTotal
-                        unit
-                        items{
-                            date
-                            from
-                            till
-                            usage
-                            costs
-                            unit
-                            __typename
-                        }
-                        __typename
-                    }
-                    electricity{
-                        usageTotal
-                        costsTotal
-                        unit
-                        items{
-                            date
-                            from
-                            till
-                            usage
-                            costs
-                            unit
-                            __typename
-                        }
-                        __typename
-                    }
-                    feedIn {
-                        usageTotal
-                        costsTotal
-                        unit
-                        items {
-                            date
-                            from
-                            till
-                            usage
-                            costs
-                            unit
-                            __typename
-                        }
-                        __typename
-                    }
-                    __typename
-                }
-                __typename
-            }
-            """,
+            period_usage_document(include_details=include_details),
             "PeriodUsageAndCosts",
-            {
-                "siteReference": site_reference,
-                "date": str(start_date),
-            },
+            {"siteReference": site_reference, "date": str(start_date)},
         )
 
         try:
             response = await self._query(query)
-            period_usage = PeriodUsageAndCosts.from_dict(response)
-            if period_usage is None:
-                raise FrankEnergieException("Could not retrieve usage and costs for the specified period.")
-            return period_usage
+            period_usage = PeriodUsageAndCosts.from_dict(response, require_details=include_details)
         except Exception as err:
-            _LOGGER.exception(
-                "Error retrieving periodUsageAndCosts for site %s on %s: %s", site_reference, start_date, err
-            )
             raise FrankEnergieException("Could not retrieve usage and costs for the specified period.") from err
+        if period_usage is None:
+            raise FrankEnergieException("Could not retrieve usage and costs for the specified period.")
+        return period_usage
 
-    async def smart_batteries(self) -> SmartBatteries:
-        """Get the users smart batteries.
-        For this to work, the user must have a smart battery connected to their account and smart-trading must be enabled.
-
-        Return a complete inventory; raise on failed or malformed responses.
+    _SMART_BATTERIES = SiteRead(
+        "SmartBatteries",
+        "smartBatteries",
         """
-        if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
+        brand
+        capacity
+        createdAt
+        externalReference
+        id
+        maxChargePower
+        maxDischargePower
+        provider
+        updatedAt
+        __typename
+        """,
+    )
 
-        query = FrankEnergieQuery(
-            """
-            query SmartBatteries {
-                smartBatteries {
-                    brand
-                    capacity
-                    createdAt
-                    externalReference
-                    id
-                    maxChargePower
-                    maxDischargePower
-                    provider
-                    updatedAt
-                    __typename
-                }
-            }
-            """,
-            "SmartBatteries",
-        )
-
+    async def smart_batteries(self, *, site_reference: str | None = None) -> SmartBatteries:
+        """Fetch a complete Smart Trading battery inventory, optionally for one site."""
+        query = self._site_query(self._SMART_BATTERIES, site_reference)
         try:
             response = await self._query(query)
             batteries_data = _require_device_inventory(response, "smartBatteries")
@@ -3660,52 +3557,42 @@ class FrankEnergie:
 
         return SmartBatterySessions.from_dict(response)
 
-    SMART_PV_SYSTEMS_QUERY = """
-        query SmartPvSystems {
-            smartPvSystems {
-                brand
-                connectionEAN
-                createdAt
-                deletedAt
-                displayName
-                externalReference
-                id
-                inverterSerialNumbers
-                model
-                onboardingStatus
-                provider
-                steeringStatus
-                updatedAt
-                SmartPvSystemPanelGroups {
-                    id
-                    position
-                    azimuth
-                    tilt
-                    capacityKwp
-                    annualKwh
-                    panelCount
-                    installationDate
-                }
-            }
+    _SMART_PV_SYSTEMS = SiteRead(
+        "SmartPvSystems",
+        "smartPvSystems",
+        """
+        brand
+        connectionEAN
+        createdAt
+        deletedAt
+        displayName
+        externalReference
+        id
+        inverterSerialNumbers
+        model
+        onboardingStatus
+        provider
+        steeringStatus
+        updatedAt
+        SmartPvSystemPanelGroups {
+            id
+            position
+            azimuth
+            tilt
+            capacityKwp
+            annualKwh
+            panelCount
+            installationDate
         }
-    """
+        """,
+    )
+    SMART_PV_SYSTEMS_QUERY = _SMART_PV_SYSTEMS.document()
     SMART_PV_SYSTEMS_OPERATIONNAME = "SmartPvSystems"
     SMART_PV_SYSTEMS_VARIABLES: dict[str, object] = {}
 
-    async def smart_pv_systems(self) -> SmartPvSystems | None:
-        """Get the users smart PV systems.
-
-        Returns a collection of smart PV systems.
-        """
-        if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
-
-        query = FrankEnergieQuery(
-            self.SMART_PV_SYSTEMS_QUERY,
-            self.SMART_PV_SYSTEMS_OPERATIONNAME,
-            self.SMART_PV_SYSTEMS_VARIABLES,
-        )
-
+    async def smart_pv_systems(self, *, site_reference: str | None = None) -> SmartPvSystems | None:
+        """Fetch Smart PV systems, optionally for one site."""
+        query = self._site_query(self._SMART_PV_SYSTEMS, site_reference)
         response = await self._query(query)
         if _is_smart_pv_feed_in_disabled(response):
             raise SmartFeedInNotEnabledException("Smart Feed-In is not enabled; Smart PV inventory is unavailable.")
@@ -3744,36 +3631,25 @@ class FrankEnergie:
         response = await self._query(query)
         return SmartPvSystemSummary.from_dict(response)
 
-    USER_SMART_FEED_IN_QUERY = """
-        query UserSmartFeedIn {
-            userSmartFeedIn {
-                hasAcceptedTerms
-                isActivated
-                isAppOnboardingAvailable
-                isAvailableInCountry
-                userCreatedAt
-                userId
-            }
-        }
-    """
+    _USER_SMART_FEED_IN = SiteRead(
+        "UserSmartFeedIn",
+        "userSmartFeedIn",
+        """
+        hasAcceptedTerms
+        isActivated
+        isAppOnboardingAvailable
+        isAvailableInCountry
+        userCreatedAt
+        userId
+        """,
+    )
+    USER_SMART_FEED_IN_QUERY = _USER_SMART_FEED_IN.document()
     USER_SMART_FEED_IN_OPERATIONNAME = "UserSmartFeedIn"
     USER_SMART_FEED_IN_VARIABLES: dict[str, object] = {}
 
-    async def user_smart_feed_in(self) -> UserSmartFeedInStatus | None:
-        """Get the users smart feed-in service status.
-
-        Returns user smart feed-in status.
-        """
-
-        if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
-
-        query = FrankEnergieQuery(
-            self.USER_SMART_FEED_IN_QUERY,
-            self.USER_SMART_FEED_IN_OPERATIONNAME,
-            self.USER_SMART_FEED_IN_VARIABLES,
-        )
-
+    async def user_smart_feed_in(self, *, site_reference: str | None = None) -> UserSmartFeedInStatus | None:
+        """Fetch Smart Feed-In enrollment, optionally for one site."""
+        query = self._site_query(self._USER_SMART_FEED_IN, site_reference)
         response = await self._query(query)
         return UserSmartFeedInStatus.from_dict(response)
 
@@ -3858,19 +3734,16 @@ class FrankEnergie:
             raise ValueError("The 'start_date' must not be in the future.")
 
     def _validate_start_date_format(self, start_date: str | date) -> None:
-        if isinstance(start_date, date):
-            start_date = start_date.isoformat()
-
-        if not re.fullmatch(r"\d{4}(-\d{2}){0,2}", start_date):
+        """Validate calendar periods without turning a year or month into a day request."""
+        period = start_date.isoformat() if isinstance(start_date, date) else start_date
+        if not isinstance(period, str) or not re.fullmatch(r"\d{4}(?:-\d{2}){0,2}", period, flags=re.ASCII):
             raise ValueError("The 'start_date' must have a format like 'YYYY', 'YYYY-MM', or 'YYYY-MM-DD'.")
-
-        if len(start_date) == 10:  # full date
-            try:
-                date_obj = datetime.strptime(start_date, "%Y-%m-%d").date()
-                if date_obj > datetime.now(UTC).date():
-                    raise ValueError("The 'start_date' must not be in the future.")
-            except ValueError as e:
-                raise ValueError(f"The 'start_date' does not have a valid date format: {e}") from e
+        try:
+            first_day = date.fromisoformat(period + {4: "-01-01", 7: "-01", 10: ""}[len(period)])
+        except ValueError as exc:
+            raise ValueError("The 'start_date' does not have a valid date format.") from exc
+        if len(period) == 10:
+            self._validate_not_future_date(first_day)
 
     def get_diagnostic_data(self) -> str:
         """Get diagnostic data."""

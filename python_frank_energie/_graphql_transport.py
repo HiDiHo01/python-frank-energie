@@ -34,8 +34,14 @@ SMART_HVAC_QUERY_OPERATIONS = frozenset(
 EXTRA_READ_QUERY_OPERATIONS = frozenset(
     {"UserSmartCharging", "AppVersion", "UserRewardsData", "TreeCertificates", "AppNotice"}
 )
+SITE_READ_OPERATIONS = frozenset(
+    {"PeriodUsageAndCosts", "SmartBatteries", "SmartPvSystems", "EnodeChargers", "UserSmartFeedIn"}
+)
 REDACTED_QUERY_OPERATIONS = (
-    SMART_HVAC_QUERY_OPERATIONS | EXTRA_READ_QUERY_OPERATIONS | {"WeightedAveragePrices", "RenewToken", "MonthInsights"}
+    SMART_HVAC_QUERY_OPERATIONS
+    | EXTRA_READ_QUERY_OPERATIONS
+    | SITE_READ_OPERATIONS
+    | {"WeightedAveragePrices", "RenewToken", "MonthInsights"}
 )
 
 
@@ -153,7 +159,7 @@ async def post_graphql(
         response.raise_for_status()
         try:
             body: dict[str, object] | None = await response.json()
-        except (ContentTypeError, JSONDecodeError):
+        except (ContentTypeError, JSONDecodeError, UnicodeDecodeError):
             if operation_name in REDACTED_QUERY_OPERATIONS:
                 raise RequestException(f"Invalid {operation_name} JSON response") from None
             raise

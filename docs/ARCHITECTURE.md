@@ -16,6 +16,7 @@ tracked in [issue #177](https://github.com/HiDiHo01/python-frank-energie/issues/
 | `Authentication` in [`models.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/models.py) | Represents the client's current credentials and expiry metadata. The client constructs it from supplied tokens or parses the result of a login or renewal mutation. The separate [`authentication.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/authentication.py) model is the package export. |
 | [`_graphql_transport.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/_graphql_transport.py) | The stateless transport assembles protocol headers, posts JSON using the session supplied by the client, and maps HTTP and shared GraphQL failures. It preserves the operation's redaction policy and parses retry hints when an error indicates rate limiting. Exception types live in [`exceptions.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/exceptions.py). |
 | [`models.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/models.py) and [`domain.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/domain.py) | `models.py` is the public import surface for response models. It contains domain models and re-exports the Enode family from [`_enode_models.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/_enode_models.py). [`_model_support.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/_model_support.py) owns shared conversions and dictionary-style access. `domain.py` provides enums, and [`time_periods.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/time_periods.py) supplies price-period helpers. |
+| [`_insights.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/_insights.py) | Builds the default and detailed Insights documents and validates provider metadata without deriving costs or intervals. |
 | [`weighted_average_prices.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/weighted_average_prices.py) | Provides isolated, typed GraphQL response models and validation for the additive weighted-average-price operation. Values and timestamps are not recalculated; malformed or missing selected data raises `RequestException`. |
 | HTTP session and credentials in [`frank_energie.py`](https://github.com/HiDiHo01/python-frank-energie/blob/main/python_frank_energie/frank_energie.py) | The client borrows an injected `aiohttp.ClientSession` or lazily creates one. Login, renewal, logout, and local validation coordinate credential changes with a per-client lock. `renew_token()` sends the renewal mutation through the same transport. |
 
@@ -137,13 +138,14 @@ All operations in this table are async. Most result models come from `models.py`
 | Readings and billing | `month_summary(site_reference)` | `MonthSummary \| None` |
 | Readings and billing | `month_insights(site_reference, date)` | `MonthInsights \| None` |
 | Readings and billing | `invoices(site_reference)` | `Invoices` |
-| Readings and billing | `period_usage_and_costs(site_reference, start_date)` | `PeriodUsageAndCosts` |
-| Customer prices | `weighted_average_prices(site_reference, month)` | `WeightedAveragePrices` |
+| Readings and billing | `period_usage_and_costs(site_reference, start_date, *, include_details=False)` | `PeriodUsageAndCosts` |
+| Customer prices | `weighted_average_prices(site_reference, month, *, include_details=False)` | `WeightedAveragePrices` |
+| Customer prices | `weighted_average_prices_for_year(site_reference, year)` | `WeightedAveragePrices` |
 | Contract resolution | `contract_price_resolution_state(connection_id=None)` | `ContractPriceResolutionState \| None` |
 | Contract resolution | `contract_price_resolution_request_change(connection_id=None, resolution=None)` | `ContractPriceResolutionChangeResult \| None` |
 | Enode | `enode_chargers(site_reference, start_date)` | `EnodeChargers` |
 | Enode | `enode_vehicles()` | `EnodeVehicles` |
-| Smart Battery | `smart_batteries()` | `SmartBatteries` |
+| Smart Battery | `smart_batteries(*, site_reference=None)` | `SmartBatteries` |
 | Smart Battery | `smart_battery_details(device_id)` | `SmartBatteryDetails \| None` |
 | Smart Battery | `smart_battery_settings(device_id)` | `SmartBatteryAdjustableSettings \| None` |
 | Smart Battery | `smart_battery_sessions(device_id, start_date, end_date)` | `SmartBatterySessions \| None` |
@@ -152,10 +154,10 @@ All operations in this table are async. Most result models come from `models.py`
 | Smart HVAC | `smart_hvac(device_id)` | `SmartHvacDevice \| None` |
 | Smart HVAC | `smart_hvac_summary(device_id)` | `SmartHvacSummary \| None` |
 | Smart HVAC | `smart_hvac_connect_requests()` | `list[SmartHvacConnectRequest]` |
-| Smart PV | `smart_pv_systems()` | `SmartPvSystems \| None` |
+| Smart PV | `smart_pv_systems(*, site_reference=None)` | `SmartPvSystems \| None` |
 | Smart PV | `smart_pv_system_summary(device_id)` | `SmartPvSystemSummary \| None` |
-| Smart feed-in | `user_smart_feed_in()` | `UserSmartFeedInStatus \| None` |
-| Smart charging | `user_smart_charging()` | `dict[str, object] \| None` |
+| Smart feed-in | `user_smart_feed_in(*, site_reference=None)` | `UserSmartFeedInStatus \| None` |
+| Smart charging | `user_smart_charging(*, site_reference=None)` | `dict[str, object] \| None` |
 | App metadata | `app_version()`, `app_notice()` | `dict[str, object] \| None` |
 | Rewards | `user_rewards_data()` | `dict[str, dict[str, object] \| None]` |
 | Certificates | `tree_certificates()` | `list[dict[str, object]] \| None` |
@@ -311,6 +313,30 @@ Public operations apply their own validation, response parsing, and failure beha
   practice, even with their `None` defaults. Validation exceptions differ by
   operation. For example, `invoices()` rejects a blank reference with
   `ValueError`, while `enode_chargers()` uses `FrankEnergieException`.
+- [Annual Insights](weighted-average-prices.md#annual-insights) uses one
+  request per operation, site and calendar year. Detailed usage and price
+  responses require the selected fields, including nullable keys. The SDK
+  preserves the original units, time strings and provider totals.
+- `smart_batteries`, `smart_pv_systems`, `user_smart_charging` and
+  `user_smart_feed_in` accept a keyword-only `site_reference`. Omission or
+  `None` preserves the account query. A supplied nonblank string goes into
+  the variables unchanged. `enode_chargers` binds its existing required site
+  and retains `start_date` solely for caller compatibility. `enode_vehicles`
+  remains account-wide. A failed site read never falls back to all sites.
+- On 2026-12-21, static inspection of Frank Energie Android 4.38.0 (318)
+  confirmed `$siteReference: String!` and `siteReference: $siteReference`
+  on `smartBatteries`, `smartPvSystems`, `enodeChargers`, `userSmartCharging`
+  and `userSmartFeedIn`. The SDK retains its own response fields. Tests cover
+  list inventories, nullable enrollments and malformed roots. Dutch
+  single-site checks on 2026-12-22 exercised all five reads. Availability
+  varied by service. Multi-site isolation remains unverified under
+  [#332](https://github.com/HiDiHo01/python-frank-energie/issues/332).
+- [Smart Feed-In enrollment](smart-pv.md#smart-feed-in-enrollment)
+  keeps a status object when `userCreatedAt` and `userId` are null.
+  The model exposes `user_created_at: datetime | None` and
+  `user_id: str | None` in the same constructor positions. Only an
+  explicit null root on a successful read yields `None`. Consumers
+  should read `is_activated` independently of the two metadata fields.
 - Enode, Smart Battery, and Smart HVAC **inventory** methods distinguish a
   successful empty inventory from an invalid or failed response. They
   preserve typed request failures. Smart HVAC detail, summary, and feature
@@ -319,6 +345,9 @@ Public operations apply their own validation, response parsing, and failure beha
   propagates authentication, network, and rate-limit exceptions and rewraps
   other caught failures in `FrankEnergieException`.
 - `period_usage_and_costs()` rewraps request failures in `FrankEnergieException`.
+  The default read retains usable partial data with unclassified GraphQL
+  errors after transport classification. Detailed reads reject any GraphQL
+  error. Both reject malformed error entries and preserve cancellation.
   `month_insights()` preserves typed authentication, network, rate-limit and
   parsing errors; it recognizes one narrowly verified missing-reading error
   as a normal unavailable (`None`) result. The contract-resolution methods return `None` on

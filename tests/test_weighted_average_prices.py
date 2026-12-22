@@ -71,6 +71,8 @@ async def test_weighted_average_prices_builds_exact_named_query() -> None:
         assert selection in sent_query.query
     assert sent_query.query.count("items {") == 3
     assert sent_query.query.count("perUnit") == 6
+    assert "averageAllInPrice" not in sent_query.query
+    assert "granularity" not in sent_query.query
 
     assert isinstance(result, WeightedAveragePrices)
     assert result._id == "synthetic-month"
