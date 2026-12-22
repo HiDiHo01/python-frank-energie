@@ -1114,6 +1114,11 @@ class TestChargeStateNoCarScenario:
 class TestEnergyCategory:
     """Tests for the EnergyCategory model, specifically around null-handling for Issue #79."""
 
+    @pytest.mark.parametrize("require_details", [False, True])
+    def test_null_category_remains_absent(self, require_details: bool) -> None:
+        """Keep an absent product distinct from one reporting zero usage."""
+        assert EnergyCategory.from_dict(None, require_details=require_details) is None
+
     def test_energy_category_with_valid_usage_and_costs(self):
         """Test parsing when usageTotal and costsTotal are populated floats."""
         data = {
