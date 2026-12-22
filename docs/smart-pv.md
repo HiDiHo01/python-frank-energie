@@ -12,13 +12,37 @@ introspection failed or which unqueried fields might exist. Under
 acceptance covers independently verifiable fields, not the complete provider
 schema. A provider schema export is not required for issue closure.
 
-## Inventory: `smart_pv_systems()`
+## Smart Feed-In enrollment
 
 Pass `site_reference=` to `smart_pv_systems` or `user_smart_feed_in`
 to select one site. Omitting it keeps the original query. The Android
-4.38.0 (318) request binds the site on both roots. Support for the
-SDK field selection with a site is still awaiting live verification
-under [#332](https://github.com/HiDiHo01/python-frank-energie/issues/332).
+4.38.0 (318) request binds the site on both roots.
+
+On 2026-12-22 a site-specific Frank Energie response contained a
+`userSmartFeedIn` object with a boolean `isActivated` and explicit nulls
+for both `userCreatedAt` and `userId`. The SDK preserves the status and
+reads activation directly from `is_activated`. Check `user_created_at` and
+`user_id` for `None` before formatting them. The same rules apply to
+account and site requests.
+
+| Response | Result of `user_smart_feed_in()` |
+| --- | --- |
+| Successful response with `userSmartFeedIn: null` | `None` |
+| Complete object with nullable user fields | `UserSmartFeedInStatus` with the original flags |
+| Missing root, invalid envelope or GraphQL failure | Request error |
+| Missing selected field or invalid field value | `ValueError` without raw provider values |
+
+Both metadata keys must be present. A populated identifier must be
+nonblank. A populated timestamp must include an offset or `Z`. The SDK
+converts it to UTC while preserving the instant. Tests also cover mixed
+null and populated fields using synthetic examples.
+
+## Inventory: `smart_pv_systems()`
+
+Site-specific checks on 2026-12-22 returned an empty PV list in one run
+and an unavailable service in another. A populated site-specific list
+and isolation between sites remain unverified under
+[#332](https://github.com/HiDiHo01/python-frank-energie/issues/332).
 
 The Smart PV inventory is a `SmartPvSystems` model with a `systems` list.
 A verified empty inventory is returned only when the provider successfully

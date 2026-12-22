@@ -91,9 +91,10 @@ The two usage modes differ when the provider returns incomplete data.
 | `costsTotalProvisional` | `costs_total_provisional` | Original nullable scalar on the usage category |
 | `costsProvisional` | `costs_provisional` | Original nullable scalar on a usage item |
 
-Provisional values are passed through as JSON scalars. Their type, units
-and exact meaning require live evidence. Avoid treating them as costs to
-add, flags to coerce or forecasts. Failed usage requests keep their
+Provisional values are passed through as JSON scalars. Both fields were
+booleans in the Dutch samples below. Their precise meaning and possible
+values for other contracts remain unverified. Avoid adding them to costs
+or coercing them to another type. Failed usage requests keep their
 `FrankEnergieException` wrapper with the underlying cause. Cancellation
 propagates on both methods.
 
@@ -105,11 +106,23 @@ match `WeightedAveragePrices` and `PeriodUsageAndCosts` in that build.
 Both declare `$date: String!` and `$siteReference: String!`. The screen
 enables annual weighted prices for dynamic contracts. Its variable-contract
 view enables weighted prices only for a month. The app's 12 chart positions
-do not establish a guaranteed item count. Country coverage, annual response
-shapes, account eligibility and live support for these fields remain open
-under [#332](https://github.com/HiDiHo01/python-frank-energie/issues/332).
-Annual tests use synthetic responses. The March evidence below covers the
-original monthly selection only.
+do not establish a guaranteed item count.
+
+Two independent GraphQL runs on 2026-12-22 used the SDK selections for
+Dutch dynamic contracts. Both annual operations agreed on local start
+months in `Europe/Amsterdam`.
+
+| Year | Annual prices and usage (`P1M`) | Monthly price control (`P1D`) |
+| --- | --- | --- |
+| 2025 | All 12 electricity import months. Gas and feed-in were null. | 31 January items for import |
+| 2026 | November and December for import and feed-in. Gas was null. | 30 November items for each flow |
+
+Populated categories and items reported `KWH` and numeric all-in prices.
+The shared fields matched between basic and detailed annual usage and
+monthly price reads. A returned month can still be incomplete. The cause
+of absent months, populated gas results and support for other contracts
+remain open under [#332](https://github.com/HiDiHo01/python-frank-energie/issues/332).
+SDK tests use synthetic responses.
 
 ## Result models
 

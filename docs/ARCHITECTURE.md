@@ -327,9 +327,16 @@ Public operations apply their own validation, response parsing, and failure beha
   confirmed `$siteReference: String!` and `siteReference: $siteReference`
   on `smartBatteries`, `smartPvSystems`, `enodeChargers`, `userSmartCharging`
   and `userSmartFeedIn`. The SDK retains its own response fields. Tests cover
-  list inventories, nullable enrollments and malformed roots. The server's
-  support for these combinations by country, account and product remains
-  unverified. See [#332](https://github.com/HiDiHo01/python-frank-energie/issues/332).
+  list inventories, nullable enrollments and malformed roots. Dutch
+  single-site checks on 2026-12-22 exercised all five reads. Availability
+  varied by service. Multi-site isolation remains unverified under
+  [#332](https://github.com/HiDiHo01/python-frank-energie/issues/332).
+- [Smart Feed-In enrollment](smart-pv.md#smart-feed-in-enrollment)
+  keeps a status object when `userCreatedAt` and `userId` are null.
+  The model exposes `user_created_at: datetime | None` and
+  `user_id: str | None` in the same constructor positions. Only an
+  explicit null root on a successful read yields `None`. Consumers
+  should read `is_activated` independently of the two metadata fields.
 - Enode, Smart Battery, and Smart HVAC **inventory** methods distinguish a
   successful empty inventory from an invalid or failed response. They
   preserve typed request failures. Smart HVAC detail, summary, and feature
