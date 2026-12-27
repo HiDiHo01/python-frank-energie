@@ -111,7 +111,7 @@ def load_env_values(path: Path) -> dict[str, str]:
         if not entry or entry.startswith("#"):
             continue
         key, separator, value = entry.partition("=")
-        if not separator or not re.fullmatch(r"[A-Za-z_][A-Za-z_0-9]*", key.strip()):
+        if not separator or not re.fullmatch(r"[A-Za-z_]\w*", key.strip(), flags=re.ASCII):
             raise DiagnosticError(f"Invalid .env assignment on line {number}.")
         value = value.strip()
         if value.startswith(("'", '"')):
@@ -174,27 +174,37 @@ def request(operation: str, query: str, variables: dict[str, str], token: str | 
     return result["data"]
 
 
+def _safe_status(value: object) -> str:
+    """Retain bounded, non-identifying status vocabulary."""
+    if not isinstance(value, str):
+        return "<invalid-type>"
+    if not value:
+        return ""
+    if len(value) <= 64 and value.isascii() and all(part in SAFE_WORDS for part in value.upper().split("_")):
+        return value
+    return "<redacted>"
+
+
+def _safe_timestamp(value: object) -> str:
+    """Retain only a bounded offset-aware timestamp."""
+    if isinstance(value, str) and len(value) <= 48:
+        try:
+            parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+            if parsed.tzinfo is not None:
+                return value
+        except ValueError:
+            pass
+    return "<invalid-timestamp>"
+
+
 def safe_field(field: str, value: object) -> object:
     """Preserve null, empty and legitimate values; redact unexpected private text."""
     if value is None:
         return None
     if field in STATUS_FIELDS:
-        if not isinstance(value, str):
-            return "<invalid-type>"
-        if not value:
-            return ""
-        if len(value) <= 64 and value.isascii() and all(part in SAFE_WORDS for part in value.upper().split("_")):
-            return value
-        return "<redacted>"
+        return _safe_status(value)
     if field == "lastUpdate":
-        if isinstance(value, str) and len(value) <= 48:
-            try:
-                parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-                if parsed.tzinfo is not None:
-                    return value
-            except ValueError:
-                pass
-        return "<invalid-timestamp>"
+        return _safe_timestamp(value)
     if type(value) in (int, float):
         try:
             if math.isfinite(value):
@@ -220,38 +230,52 @@ def summarize(data: dict[str, object]) -> dict[str, object]:
     }
 
 
-async def run(env_file: Path) -> dict[str, object]:
-    """Authenticate once and inspect every battery sequentially."""
+async def _login(env_file: Path) -> str:
+    """Return one usable token from the existing credentials."""
     email, password = await asyncio.to_thread(load_credentials, env_file)
     login = await asyncio.to_thread(request, "Login", LOGIN, {"email": email, "password": password})
     auth = login.get("login")
     token = auth.get("authToken") if isinstance(auth, dict) else None
     if not isinstance(token, str) or not token or any(char.isspace() for char in token):
         raise DiagnosticError("Login returned no usable token.")
+    return token
+
+
+async def _inspect_battery(index: int, battery: object, token: str) -> dict[str, object]:
+    """Inspect one inventory record without exposing its device identifier."""
+    if not isinstance(battery, dict):
+        raise DiagnosticError("Inventory contains an invalid device ID.")
+    device_id = battery.get("id")
+    if not isinstance(device_id, str) or not device_id:
+        raise DiagnosticError("Inventory contains an invalid device ID.")
+    if index > 1:
+        await asyncio.sleep(0.5)
+    provider = battery.get("provider")
+    record: dict[str, object] = {
+        "battery_number": index,
+        "provider": provider if provider in ("SESSY", "ANKER", "HYXI") else "OTHER",
+    }
+    try:
+        data = await asyncio.to_thread(request, "SmartBattery", SUMMARY, {"deviceId": device_id}, token)
+        record.update(summarize(data))
+    except DiagnosticError as error:
+        record["error"] = str(error)
+    return record
+
+
+async def run(env_file: Path) -> dict[str, object]:
+    """Authenticate once and inspect every battery sequentially."""
+    token = await _login(env_file)
     inventory = await asyncio.to_thread(request, "SmartBatteries", INVENTORY, {}, token)
     batteries = inventory.get("smartBatteries")
     if not isinstance(batteries, list) or len(batteries) > 25:
         raise DiagnosticError("Invalid battery inventory or more than 25 batteries; stopped.")
     results: list[dict[str, object]] = []
     for index, battery in enumerate(batteries, 1):
-        device_id = battery.get("id") if isinstance(battery, dict) else None
-        if not isinstance(device_id, str) or not device_id:
-            raise DiagnosticError("Inventory contains an invalid device ID.")
-        if index > 1:
-            await asyncio.sleep(0.5)
-        provider = battery.get("provider")
-        record: dict[str, object] = {
-            "battery_number": index,
-            "provider": provider if provider in ("SESSY", "ANKER", "HYXI") else "OTHER",
-        }
-        try:
-            data = await asyncio.to_thread(request, "SmartBattery", SUMMARY, {"deviceId": device_id}, token)
-            record.update(summarize(data))
-        except DiagnosticError as error:
-            record["error"] = str(error)
-            results.append(record)
-            break  # Stop on a request error, including rate limiting.
+        record = await _inspect_battery(index, battery, token)
         results.append(record)
+        if "error" in record:
+            break  # Stop on a request error, including rate limiting.
     return {"captured_at_utc": datetime.now(UTC).isoformat(), "battery_count": len(batteries), "batteries": results}
 
 
