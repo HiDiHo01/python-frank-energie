@@ -21,7 +21,13 @@ from scripts.diagnose_frank_battery_sessions import (
     shape,
     validate_dates,
 )
-from scripts.diagnose_frank_battery_summary import LOGIN, DiagnosticError, load_credentials, load_env_values, request
+from scripts.diagnose_frank_battery_summary import (
+    LOGIN,
+    DiagnosticError,
+    credentials_from_values,
+    load_env_values,
+    request,
+)
 
 INVENTORY = """query SmartPvSystems($siteReference: String!) {
   smartPvSystems(siteReference: $siteReference) { id provider deletedAt }
@@ -133,13 +139,14 @@ async def run_live(
 ) -> dict[str, object]:
     """Make at most four requests, all data reads bound to the selected site/device."""
     validate_dates(start, end, day)
+    values = await asyncio.to_thread(load_env_values, env_file)
     if site_reference is None:
-        site_reference = (await asyncio.to_thread(load_env_values, env_file)).get("FRANK_ENERGIE_SITE_REFERENCE")
+        site_reference = values.get("FRANK_ENERGIE_SITE_REFERENCE")
     if not isinstance(site_reference, str) or not site_reference.strip():
         raise DiagnosticError("Set FRANK_ENERGIE_SITE_REFERENCE in .env or supply a nonblank site reference.")
     if not 1 <= pv_number <= 25:
         raise DiagnosticError("Choose a PV number between 1 and 25.")
-    email, password = await asyncio.to_thread(load_credentials, env_file)
+    email, password = credentials_from_values(values)
     login = await asyncio.to_thread(request, "Login", LOGIN, {"email": email, "password": password})
     auth = login.get("login")
     token = auth.get("authToken") if isinstance(auth, dict) else None

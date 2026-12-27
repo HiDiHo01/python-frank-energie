@@ -107,7 +107,9 @@ and [Home Assistant #455](https://github.com/HiDiHo01/home-assistant-frank_energ
 
 ## Session evidence diagnostic (issue #339)
 
-APK 4.38.0 build 318 selects separate generated, estimated generated and
+Offline inspection on 27 December 2026 of APK 4.38.0 build 318 (see
+[issue #339](https://github.com/HiDiHo01/python-frank-energie/issues/339))
+confirmed that the app selects separate generated, estimated generated and
 injected volumes in `SmartFeedInSessions` and `SmartFeedInSession`.
 Period rows contain result and bonus, not volumes. Daily intervals select
 actual/estimated generation and price, **not interval injection**.
@@ -127,7 +129,8 @@ Only with the account owner's authorization, configure the known site
 reference in the local `.env` as `FRANK_ENERGIE_SITE_REFERENCE` and select
 the PV inventory ordinal for that site. A valid reference may include spaces;
 it must be passed unchanged. An explicit `--site-reference` overrides the
-local configuration.
+local configuration. The diagnostic reads the selected dotenv once and
+validates the site and credentials before login.
 
 ```bash
 python -m scripts.diagnose_frank_feed_in_sessions --live --env-file .env \

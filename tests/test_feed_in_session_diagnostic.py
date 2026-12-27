@@ -8,6 +8,7 @@ from unittest.mock import patch
 
 import pytest
 
+from scripts import diagnose_frank_battery_summary as shared
 from scripts import diagnose_frank_feed_in_sessions as diagnostic
 
 START = date(2026, 12, 1)
@@ -15,6 +16,7 @@ END = date(2026, 12, 2)
 PRIVATE = "synthetic-private-device"
 SITE = "1234AB 10"
 ENV = Path(".env")
+CREDENTIALS = {"FRANK_EMAIL": "example@example.test", "FRANK_PASSWORD": "synthetic"}
 LOGIN = {"login": {"authToken": "synthetic-token"}}
 INVENTORY = {
     "smartPvSystems": [
@@ -112,7 +114,7 @@ def test_invalid_inventory_rejected(systems: object) -> None:
 async def test_exact_site_and_device_bound_read_plan() -> None:
     """Scope inventory by site and both session reads to one selected device."""
     with (
-        patch.object(diagnostic, "load_credentials", return_value=("example@example.test", "synthetic")),
+        patch.object(diagnostic, "load_env_values", return_value=CREDENTIALS),
         patch.object(diagnostic, "request", side_effect=[LOGIN, INVENTORY, PERIOD, DAY]) as fetch,
     ):
         result = await diagnostic.run_live(ENV, SITE, 2, START, END, END)
@@ -146,7 +148,7 @@ async def test_exact_site_and_device_bound_read_plan() -> None:
 async def test_bad_period_stops_before_day(invalid: dict[str, object]) -> None:
     """Do not perform a day request following mismatching period evidence."""
     with (
-        patch.object(diagnostic, "load_credentials", return_value=("example@example.test", "synthetic")),
+        patch.object(diagnostic, "load_env_values", return_value=CREDENTIALS),
         patch.object(diagnostic, "request", side_effect=[LOGIN, INVENTORY, invalid]) as fetch,
     ):
         report = await diagnostic.run_live(ENV, SITE, 2, START, END, END)
@@ -158,7 +160,7 @@ async def test_bad_period_stops_before_day(invalid: dict[str, object]) -> None:
 async def test_day_failure_preserves_period_without_retry() -> None:
     """Keep independent period evidence when a day fetch fails or is rate limited."""
     with (
-        patch.object(diagnostic, "load_credentials", return_value=("example@example.test", "synthetic")),
+        patch.object(diagnostic, "load_env_values", return_value=CREDENTIALS),
         patch.object(
             diagnostic, "request", side_effect=[LOGIN, INVENTORY, PERIOD, diagnostic.DiagnosticError(PRIVATE)]
         ) as fetch,
@@ -175,7 +177,7 @@ async def test_unverified_date_not_claimed_observed() -> None:
     """A timestamp's timezone is evidence, not proof of the requested calendar day."""
     day = {"smartFeedInSession": {"deviceId": PRIVATE, "date": "2026-12-01T23:00:00Z"}}
     with (
-        patch.object(diagnostic, "load_credentials", return_value=("example@example.test", "synthetic")),
+        patch.object(diagnostic, "load_env_values", return_value=CREDENTIALS),
         patch.object(diagnostic, "request", side_effect=[LOGIN, INVENTORY, PERIOD, day]),
     ):
         report = await diagnostic.run_live(ENV, SITE, 2, START, END, END)
@@ -186,7 +188,7 @@ async def test_unverified_date_not_claimed_observed() -> None:
 async def test_auth_failure_does_not_read_inventory() -> None:
     """No login token means no inventory or session reads."""
     with (
-        patch.object(diagnostic, "load_credentials", return_value=("example@example.test", "synthetic")),
+        patch.object(diagnostic, "load_env_values", return_value=CREDENTIALS),
         patch.object(diagnostic, "request", return_value={"login": None}) as fetch,
         pytest.raises(diagnostic.DiagnosticError, match="Login returned no usable token"),
     ):
@@ -197,7 +199,8 @@ async def test_auth_failure_does_not_read_inventory() -> None:
 async def test_invalid_site_no_credentials_or_requests() -> None:
     """Never fall back to an unscoped inventory."""
     with (
-        patch.object(diagnostic, "load_credentials") as credentials,
+        patch.object(diagnostic, "load_env_values", return_value=CREDENTIALS),
+        patch.object(diagnostic, "credentials_from_values") as credentials,
         patch.object(diagnostic, "request") as fetch,
         pytest.raises(diagnostic.DiagnosticError, match="site reference"),
     ):
@@ -214,7 +217,7 @@ def test_offline_cli_no_network_or_credentials(capsys) -> None:
         patch("sys.argv", args),
         patch("sys.stdin", io.TextIOWrapper(io.BytesIO(content))),
         patch.object(diagnostic, "request") as fetch,
-        patch.object(diagnostic, "load_credentials") as credentials,
+        patch.object(diagnostic, "load_env_values") as credentials,
     ):
         assert diagnostic.main() == 0
     fetch.assert_not_called()
@@ -260,9 +263,85 @@ async def test_missing_env_reference_fails_before_login(tmp_path) -> None:
     env.write_text("FRANK_EMAIL=example@example.test\nFRANK_PASSWORD=synthetic\n", encoding="utf-8")
     with (
         patch.object(diagnostic, "request") as fetch,
-        patch.object(diagnostic, "load_credentials") as credentials,
+        patch.object(diagnostic, "credentials_from_values") as credentials,
         pytest.raises(diagnostic.DiagnosticError, match="FRANK_ENERGIE_SITE_REFERENCE"),
     ):
         await diagnostic.run_live(env, None, 2, START, END, END)
     fetch.assert_not_called()
     credentials.assert_not_called()
+
+
+@pytest.mark.parametrize("override", [None, "other valid site"])
+async def test_live_config_is_read_once_from_one_snapshot(override: str | None) -> None:
+    """Keep the selected configuration consistent; an explicit site still wins."""
+    first = {**CREDENTIALS, "FRANK_ENERGIE_SITE_REFERENCE": SITE}
+    second = {"FRANK_EMAIL": "other@example.test", "FRANK_PASSWORD": "other", "FRANK_ENERGIE_SITE_REFERENCE": "other"}
+    with (
+        patch.object(diagnostic, "load_env_values", side_effect=[first, second]) as read,
+        patch.object(diagnostic, "request", side_effect=[LOGIN, INVENTORY, PERIOD, DAY]) as fetch,
+    ):
+        report = await diagnostic.run_live(ENV, override, 2, START, END, END)
+    read.assert_called_once_with(ENV)
+    assert fetch.call_args_list[0].args[2] == {
+        "email": CREDENTIALS["FRANK_EMAIL"],
+        "password": CREDENTIALS["FRANK_PASSWORD"],
+    }
+    assert fetch.call_args_list[1].args[2] == {"siteReference": SITE if override is None else override}
+    assert report["status"] == "observed"
+
+
+async def test_missing_credentials_fail_before_login() -> None:
+    """A valid site without valid credentials must not issue any requests."""
+    with (
+        patch.object(diagnostic, "load_env_values", return_value={"FRANK_ENERGIE_SITE_REFERENCE": SITE}),
+        patch.object(diagnostic, "request") as fetch,
+        pytest.raises(diagnostic.DiagnosticError, match="FRANK_EMAIL"),
+    ):
+        await diagnostic.run_live(ENV, None, 2, START, END, END)
+    fetch.assert_not_called()
+
+
+def test_day_decode_recursion_preserves_cli_period(capsys) -> None:
+    """Normalize a shared real-transport decoder failure without losing prior evidence."""
+    marker = b"synthetic-private-day-response"
+    bodies = [json.dumps({"data": value}).encode() for value in (LOGIN, INVENTORY, PERIOD)] + [marker]
+    decode = json.loads
+
+    def decode_response(content):
+        if content == marker:
+            raise RecursionError("synthetic-private-decoding-failure")
+        return decode(content)
+
+    args = [
+        "diagnose",
+        "--live",
+        "--pv-number",
+        "2",
+        "--site-reference",
+        SITE,
+        "--start",
+        START.isoformat(),
+        "--end",
+        END.isoformat(),
+        "--day",
+        END.isoformat(),
+    ]
+    with (
+        patch("sys.argv", args),
+        patch.object(diagnostic, "load_env_values", return_value=CREDENTIALS),
+        patch.object(shared.http.client, "HTTPSConnection") as connect,
+        patch.object(shared.json, "loads", side_effect=decode_response),
+    ):
+        response = connect.return_value.getresponse.return_value
+        response.status = 200
+        response.read.side_effect = bodies
+        assert diagnostic.main() == 1
+    captured = capsys.readouterr()
+    report = json.loads(captured.out)
+    assert report["status"] == "incomplete"
+    assert report["day"] == {"root_state": "request_error"}
+    assert report["period"]["fields"]["periodInjectedVolume"] == "positive_number"
+    assert connect.call_count == 4
+    assert connect.return_value.close.call_count == 4
+    assert captured.err == ""
+    assert "synthetic-private" not in captured.out
