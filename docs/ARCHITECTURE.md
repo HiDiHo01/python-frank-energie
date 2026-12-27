@@ -373,6 +373,52 @@ Public operations apply their own validation, response parsing, and failure beha
   field to unknown. This is a parsing fix, not evidence of the provider's
   fair-use rules, eligibility, or compliance semantics.
 
+#### Smart Battery period and day evidence (SDK #337)
+
+The Android 4.38.0 build 318 bundle references the period
+`SmartBatterySessions` and day-detail `SmartBatterySession` documents.
+The extra period volumes, savings, bonus and compensation and the day
+intervals are app observations only: actual response types, units,
+provider eligibility, compensation accounting and date semantics remain
+unverified. The SDK's existing public period method is unchanged.
+
+The independent [session diagnostic](https://github.com/HiDiHo01/python-frank-energie/blob/main/scripts/diagnose_frank_battery_sessions.py)
+summarizes selected response-field shapes and counts, not account identifiers,
+timestamps or exact monetary/energy values. It distinguishes missing, null,
+invalid, empty, zero, sign and boolean values; numeric signs and boolean
+states are still account-derived evidence, so review the report before
+sharing it. An observed shape does not establish a unit, accounting formula
+or a complete set of interval records.
+
+From the repository root, offline comparison of two locally saved authorized
+GraphQL envelopes uses no credentials and performs no network requests:
+
+```bash
+python -m scripts.diagnose_frank_battery_sessions --offline period.json day.json \
+  --start 2026-12-01 --end 2026-12-02 --day 2026-12-02
+```
+
+Offline identity remains unverified. Only when the account owner authorizes
+the reads, use the existing local `.env` credential configuration and
+explicitly choose the battery's account-inventory ordinal (not a site
+assignment). The sample is restricted to 1–31 calendar days and one day
+within that period:
+
+```bash
+python -m scripts.diagnose_frank_battery_sessions --live --env-file .env \
+  --battery-number 1 --start 2026-12-01 --end 2026-12-02 --day 2026-12-02
+```
+
+The live diagnostic authenticates once, reads inventory once, sends at most
+one period and one day request, and stops on a request failure or on an
+unverified period identity. It uses the two app-evidenced read selections
+solely for independent provider verification, with no SDK import,
+introspection, device writes or automatic retries. It does not expose
+credentials, device IDs or raw responses. The published SDK and Home
+Assistant must not select these extra fields until the verified provider
+contract and compatible implementation are reviewed. Keep raw captures
+local and provide only the sanitized evidence for issue #337.
+
 See the [inventory](https://github.com/HiDiHo01/python-frank-energie/blob/main/tests/test_device_inventories.py),
 [control](https://github.com/HiDiHo01/python-frank-energie/blob/main/tests/test_smart_controls_mutations.py), and
 [contract-resolution](https://github.com/HiDiHo01/python-frank-energie/blob/main/tests/test_contract_price_resolution_mutations.py) tests.
