@@ -167,7 +167,7 @@ def request(operation: str, query: str, variables: dict[str, str], token: str | 
         raise DiagnosticError(f"{operation}: response exceeds size limit.")
     try:
         result = json.loads(content)
-    except (ValueError, UnicodeError, RecursionError):
+    except (ValueError, RecursionError):
         raise DiagnosticError(f"{operation}: invalid JSON.") from None
     if not isinstance(result, dict) or result.get("errors") or not isinstance(result.get("data"), dict):
         raise DiagnosticError(f"{operation}: GraphQL error or invalid data; upstream details hidden.")
