@@ -391,11 +391,13 @@ sharing it. An observed shape does not establish a unit, accounting formula
 or a complete set of interval records.
 
 From the repository root, offline comparison of two locally saved authorized
-GraphQL envelopes uses no credentials and performs no network requests:
+GraphQL envelopes uses no credentials and performs no network requests. Supply
+a single JSON array containing the period and day response envelopes, in that
+order, via standard input (maximum combined input: 1 MiB plus 16 bytes).
 
 ```bash
-python -m scripts.diagnose_frank_battery_sessions --offline period.json day.json \
-  --start 2026-12-01 --end 2026-12-02 --day 2026-12-02
+python -m scripts.diagnose_frank_battery_sessions --offline \
+  --start 2026-12-01 --end 2026-12-02 --day 2026-12-02 < sessions.json
 ```
 
 Offline identity remains unverified. Only when the account owner authorizes

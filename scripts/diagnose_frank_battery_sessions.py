@@ -162,6 +162,15 @@ def matches_date(value: object, expected: date) -> str:
     return "date_matches" if actual == expected else "date_differs"
 
 
+def device_identity(raw_id: object, device_id: str | None) -> str:
+    """Compare a reported identity without exposing it."""
+    if not isinstance(raw_id, str) or not raw_id:
+        return "invalid_or_missing"
+    if device_id is None:
+        return "unverified"
+    return "matches" if raw_id == device_id else "differs"
+
+
 def summarize(
     data: dict[str, object], root: str, device_id: str | None, start: date, end: date, day: date
 ) -> dict[str, object]:
@@ -170,16 +179,7 @@ def summarize(
     result: dict[str, object] = {"root_state": shape(payload) if root in data else "missing"}
     if not isinstance(payload, dict):
         return result
-    raw_id = payload.get("deviceId")
-    result["device_identity"] = (
-        "invalid_or_missing"
-        if not isinstance(raw_id, str) or not raw_id
-        else "unverified"
-        if device_id is None
-        else "matches"
-        if raw_id == device_id
-        else "differs"
-    )
+    result["device_identity"] = device_identity(payload.get("deviceId"), device_id)
     if root == "smartBatterySessions":
         result.update(
             fields=fields(payload, PERIOD_FIELDS),
@@ -263,16 +263,23 @@ async def run_live(env_file: Path, battery_number: int, start: date, end: date, 
     return {"period": period_report, "day": day_report, "status": "observed" if valid else "incomplete"}
 
 
-def read_envelope(path: Path) -> dict[str, object]:
-    """Load a local response, rejecting invalid or errored envelopes without echoing content."""
+def read_offline() -> tuple[dict[str, object], dict[str, object]]:
+    """Read two ordered response envelopes from bounded standard input."""
+    limit = 2 * MAX_BYTES + 16
     try:
-        with path.open("rb") as stream:
-            content = stream.read(MAX_BYTES + 1)
-        if len(content) > MAX_BYTES:
+        content = sys.stdin.buffer.read(limit + 1)
+        if len(content) > limit:
             raise DiagnosticError("Local response exceeds size limit.")
-        envelope = json.loads(content)
-    except (OSError, ValueError, UnicodeError):
+        envelopes = json.loads(content)
+    except (OSError, ValueError, RecursionError):
         raise DiagnosticError("Cannot read local response JSON.") from None
+    if not isinstance(envelopes, list) or len(envelopes) != 2:
+        raise DiagnosticError("Expected a JSON array containing period and day envelopes.")
+    return validate_envelope(envelopes[0]), validate_envelope(envelopes[1])
+
+
+def validate_envelope(envelope: object) -> dict[str, object]:
+    """Reject invalid or errored envelopes without echoing content."""
     if not isinstance(envelope, dict) or ("errors" in envelope and envelope["errors"] != []):
         raise DiagnosticError("Invalid or errored local GraphQL envelope.")
     data = envelope.get("data")
@@ -286,7 +293,9 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--live", action="store_true")
-    mode.add_argument("--offline", nargs=2, type=Path, metavar=("PERIOD_JSON", "DAY_JSON"))
+    mode.add_argument(
+        "--offline", action="store_true", help="Read a JSON array of period and day envelopes from stdin."
+    )
     parser.add_argument("--env-file", type=Path, default=Path(".env"))
     parser.add_argument("--battery-number", type=int)
     parser.add_argument("--start", type=date.fromisoformat, required=True)
@@ -302,8 +311,7 @@ def main() -> int:
                 run_live(options.env_file, options.battery_number, options.start, options.end, options.day)
             )
         else:
-            period = read_envelope(options.offline[0])
-            detail = read_envelope(options.offline[1])
+            period, detail = read_offline()
             report = {
                 "period": summarize(period, "smartBatterySessions", None, options.start, options.end, options.day),
                 "day": summarize(detail, "smartBatterySession", None, options.start, options.end, options.day),

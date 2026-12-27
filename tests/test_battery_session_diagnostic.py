@@ -1,5 +1,6 @@
 """Offline regression coverage for issue #337's raw contract diagnostic."""
 
+import io
 import json
 from datetime import date
 from unittest.mock import patch
@@ -87,12 +88,11 @@ def test_daily_report_does_not_infer_match_or_duration() -> None:
 
 
 @pytest.mark.parametrize("error", [[{"message": PRIVATE}], {}, None, "invalid"])
-def test_offline_error_envelope_is_not_accepted(tmp_path, error: object) -> None:
+def test_offline_error_envelope_is_not_accepted(error: object) -> None:
     """Reject errored and malformed GraphQL envelopes without leaking details."""
-    path = tmp_path / "response.json"
-    path.write_text(json.dumps({"data": {"smartBatterySessions": {}}, "errors": error}))
+    envelope = {"data": {"smartBatterySessions": {}}, "errors": error}
     with pytest.raises(diagnostic.DiagnosticError) as caught:
-        diagnostic.read_envelope(path)
+        diagnostic.validate_envelope(envelope)
     assert PRIVATE not in str(caught.value)
 
 
@@ -153,17 +153,15 @@ def test_invalid_selection_and_dates() -> None:
         diagnostic.validate_dates(END, START, DAY)
 
 
-def test_offline_cli_requires_no_credentials_or_requests(tmp_path, capsys) -> None:
+def test_offline_cli_requires_no_credentials_or_requests(capsys) -> None:
     """The offline mode reports response shapes only and never calls the provider."""
-    period = tmp_path / "period.json"
-    detail = tmp_path / "day.json"
-    period.write_text(json.dumps({"data": {"smartBatterySessions": {"deviceId": PRIVATE}}}))
-    detail.write_text(json.dumps({"data": {"smartBatterySession": {"deviceId": PRIVATE, "intervals": []}}}))
+    envelopes = [
+        {"data": {"smartBatterySessions": {"deviceId": PRIVATE}}},
+        {"data": {"smartBatterySession": {"deviceId": PRIVATE, "intervals": []}}},
+    ]
     args = [
         "diagnose",
         "--offline",
-        str(period),
-        str(detail),
         "--start",
         START.isoformat(),
         "--end",
@@ -173,6 +171,7 @@ def test_offline_cli_requires_no_credentials_or_requests(tmp_path, capsys) -> No
     ]
     with (
         patch("sys.argv", args),
+        patch("sys.stdin", io.TextIOWrapper(io.BytesIO(json.dumps(envelopes).encode()))),
         patch.object(diagnostic, "request") as fetch,
         patch.object(diagnostic, "load_credentials") as credentials,
     ):
@@ -216,3 +215,52 @@ async def test_daily_error_retains_independent_period_evidence(tmp_path) -> None
     assert report["day"]["root_state"] == "request_error"
     assert PRIVATE not in json.dumps(report)
     assert fetch.call_count == 4
+
+
+@pytest.mark.parametrize(
+    ("encoded", "message"),
+    [
+        (b"{}", "Expected a JSON array"),
+        (b"[]", "Expected a JSON array"),
+        (b"[{}, {}, {}]", "Expected a JSON array"),
+        (b"[{}, {}]", "no data object"),
+        (b"not-json", "Cannot read local response JSON"),
+        (b"\xff", "Cannot read local response JSON"),
+    ],
+)
+def test_invalid_offline_input(encoded: bytes, message: str) -> None:
+    """Reject malformed input or incomplete response pairs."""
+    with (
+        patch("sys.stdin", io.TextIOWrapper(io.BytesIO(encoded))),
+        pytest.raises(diagnostic.DiagnosticError, match=message),
+    ):
+        diagnostic.read_offline()
+
+
+def test_offline_input_size_is_bounded() -> None:
+    """Read no more than the maximum input size plus one sentinel byte."""
+    limit = 2 * diagnostic.MAX_BYTES + 16
+    stream = io.BytesIO(b" " * (limit + 10))
+    stdin = io.TextIOWrapper(stream)
+    with (
+        patch("sys.stdin", stdin),
+        pytest.raises(diagnostic.DiagnosticError, match="exceeds size limit"),
+    ):
+        diagnostic.read_offline()
+    assert stream.tell() == limit + 1
+
+
+@pytest.mark.parametrize(
+    ("raw", "expected", "state"),
+    [
+        (None, PRIVATE, "invalid_or_missing"),
+        ("", PRIVATE, "invalid_or_missing"),
+        (1, PRIVATE, "invalid_or_missing"),
+        (PRIVATE, None, "unverified"),
+        (PRIVATE, PRIVATE, "matches"),
+        ("different", PRIVATE, "differs"),
+    ],
+)
+def test_identity_shape(raw: object, expected: str | None, state: str) -> None:
+    """Keep all identity states distinct without returning identifiers."""
+    assert diagnostic.device_identity(raw, expected) == state
