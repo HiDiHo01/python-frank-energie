@@ -7,6 +7,8 @@
 - Request annual weighted prices with `weighted_average_prices_for_year()`. Opt in to all-in prices, provisional cost fields and granularity on existing Insights calls with `include_details=True`. The SDK preserves partial periods and provider totals (#332).
 - Select a site with `site_reference=` on Smart Battery and Smart PV inventories and on Smart Charging and Smart Feed-In enrollment reads. Omitting it preserves account-level queries (#332).
 
+- Read Smart Feed-In generation, estimate, injection, savings and bonus independently via `smart_feed_in_sessions()` and `smart_feed_in_session_details()`; new typed on-demand period/day results preserve null and zero without changing legacy model fields (#339).
+
 ### Fixed
 
 - Parse the case-sensitive Smart Battery session field `fairUsePolicyVerified` correctly. Use the new optional `fair_use_policy_verified` attribute for true, false or unknown; the legacy boolean `fairuse_policy_verified` remains available (Home Assistant #550).

@@ -113,8 +113,9 @@ confirmed that the app selects separate generated, estimated generated and
 injected volumes in `SmartFeedInSessions` and `SmartFeedInSession`.
 Period rows contain result and bonus, not volumes. Daily intervals select
 actual/estimated generation and price, **not interval injection**.
-The units, measurement source, accounting and provider eligibility are
-unverified; the public SDK selections and legacy volume models are unchanged.
+The diagnostic originally established only selected fields. Subsequent provider
+confirmation supports the explicit SDK reads described below; measurement
+source, settlement and provider eligibility remain bounded by the observations.
 
 The independent [diagnostic](https://github.com/HiDiHo01/python-frank-energie/blob/main/scripts/diagnose_frank_feed_in_sessions.py)
 reuses the bounded battery diagnostic transport and shape helpers. Offline,
@@ -145,3 +146,62 @@ preserves the independent period report. Only shapes, signs and counts
 are emitted, not identifiers or measurements. Review before sharing;
 keep raw data and the actual site reference local. Confirm units, site
 attribution and meaning independently before adding public SDK fields.
+
+## Smart Feed-In period and daily history
+
+After selecting a PV device through the existing site-scoped inventory
+(`smart_pv_systems(site_reference=...)`), callers may explicitly request one
+inclusive calendar-date range or one day. The session operations bind the
+selected opaque device identifier, not a site reference. They do not retrieve
+inventory or enrollment implicitly, create polling tasks, retry unscoped, or
+modify the device. Check eligibility using existing enrollment/inventory data.
+
+```python
+from datetime import date
+
+period = await client.smart_feed_in_sessions(device_id, date(2025, 6, 1), date(2025, 6, 7))
+day = await client.smart_feed_in_session_details(device_id, date(2025, 6, 4))
+if period is not None:
+    print(period.period_generated_volume, period.period_generated_volume_estimate, period.period_injected_volume)
+if day is not None:
+    print(day.generated_volume, day.generated_volume_estimate, day.injected_volume)
+```
+
+The new models are importable as `SmartFeedInPeriod`, `SmartFeedInDay`,
+`FeedInDaySummary`, `FeedInInterval`, `FeedInSessionStatus` and
+`FeedInPriceType` from the package or `python_frank_energie.feed_in_sessions`.
+
+| Scope | Selected fields | Unit observed |
+| --- | --- | --- |
+| Period | `periodGeneratedVolume`, `periodGeneratedVolumeEstimate`, `periodInjectedVolume` | kWh |
+| Period | `periodSavings`, `periodBonus` | EUR |
+| Period rows | `result`, `cumulativeResult`, `bonus`, `cumulativeBonus` | EUR |
+| Day | `generatedVolume`, `generatedVolumeEstimate`, `injectedVolume` | kWh |
+| Day | `savings`, `bonus` | EUR |
+| Intervals | `generatedVolume`, `generatedVolumeEstimate` | kWh |
+| Intervals | `price`, associated with the day `intervalPriceType` | EUR/kWh for observed ALL_IN |
+
+Authorized provider evidence from 2026-12-27 confirmed both app selections,
+including the observed `PROCESSED` status and `ALL_IN` price type. Unknown
+nonblank status/price strings map to the corresponding `UNKNOWN` member
+without logging arbitrary provider values. Null numeric fields and status
+fields stay null; zero remains zero; missing selected fields or malformed
+non-null values raise `RequestException`. A successful explicit null root
+returns `None`; an empty row list stays empty. Mismatching device identity,
+calendar bounds, duplicate dates, and invalid or overlapping interval bounds
+are rejected. Timestamps retain their offsets and are not assumed to be UTC;
+day duration and number of intervals are not fixed.
+
+Neither period rows nor intervals provide injection volume in the observed
+selection; they never acquire a volume derived from another field. The
+provider totals, savings and bonus are independent. Do not equate savings to
+export income or reconstruct settlement from the observed arithmetic. Units
+and numerical structure are confirmed for the observed product/account;
+measurement method, support across provider/site combinations, DST responses
+from the actual service and complete settlement semantics remain unverified.
+
+These new on-demand models do not change existing inventory, summary,
+enrollment, legacy `SmartFeedInSessionData` or `FeedInSession` construction,
+or Home Assistant behavior. The normal transport propagates authentication,
+network and rate-limit errors; an unsupported or malformed session response is
+not interpreted as zero generation or proof of absent hardware.

@@ -12,6 +12,14 @@ from .exceptions import (
     RequestException,
     SmartFeedInNotEnabledException,
 )
+from .feed_in_sessions import (
+    FeedInDaySummary,
+    FeedInInterval,
+    FeedInPriceType,
+    FeedInSessionStatus,
+    SmartFeedInDay,
+    SmartFeedInPeriod,
+)
 from .frank_energie import _DISTRIBUTION_NAME, FrankEnergie
 from .models import (
     ContractPriceResolutionChangeResult,
@@ -57,6 +65,12 @@ __all__ = [
     "SmartHvacConnectRequest",
     "SmartHvacDevice",
     "SmartHvacSummary",
+    "FeedInDaySummary",
+    "FeedInInterval",
+    "FeedInPriceType",
+    "FeedInSessionStatus",
+    "SmartFeedInDay",
+    "SmartFeedInPeriod",
     # Exceptions
     "AuthException",
     "ConnectionException",
