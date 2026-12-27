@@ -26,6 +26,8 @@ from python_frank_energie.exceptions import (
 )
 from python_frank_energie.models import FeedInSession, SmartFeedInSessionData
 
+from . import load_fixtures
+
 if TYPE_CHECKING:
     from aresponses import ResponsesMockServer
 
@@ -452,4 +454,158 @@ async def test_transport_redacts_private_errors_and_preserves_retry_metadata(
     assert DEVICE not in caplog.text
     if isinstance(raised.value, RateLimitException):
         assert raised.value.retry_after == 9
+    aresponses.assert_plan_strictly_followed()
+
+
+def _pv_inventory(device_id: str) -> dict[str, object]:
+    """Reuse the synthetic inventory shape with a selected device identity."""
+    response = json.loads(load_fixtures("smart_pv_systems.json"))
+    system = response["data"]["smartPvSystems"][0]
+    system.update(
+        id=device_id,
+        connectionEAN=f"synthetic-ean-{device_id}",
+        externalReference=f"synthetic-ref-{device_id}",
+        inverterSerialNumbers=[f"synthetic-serial-{device_id}"],
+    )
+    return response
+
+
+async def test_two_site_inventory_selection_and_session_isolation(aresponses: ResponsesMockServer) -> None:
+    """Exercise explicit site inventories followed by device-only reads on the HTTP boundary."""
+    other = "synthetic-pv-two"
+    scenarios = [
+        ("SmartPvSystems", {"siteReference": "synthetic-site-a"}, _pv_inventory(DEVICE)),
+        ("SmartPvSystems", {"siteReference": "synthetic-site-b"}, _pv_inventory(other)),
+        (
+            "SmartFeedInSessions",
+            {"deviceId": DEVICE, "startDate": START.isoformat(), "endDate": END.isoformat()},
+            {"data": {"smartFeedInSessions": period()}},
+        ),
+        (
+            "SmartFeedInSession",
+            {"deviceId": other, "date": DAY.isoformat()},
+            {"data": {"smartFeedInSession": detail(deviceId=other)}},
+        ),
+        (
+            "SmartFeedInSession",
+            {"deviceId": DEVICE, "date": DAY.isoformat()},
+            {"data": {"smartFeedInSession": detail(deviceId=other)}},
+        ),
+    ]
+
+    async def respond(request):
+        operation, variables, payload = scenarios.pop(0)
+        body = await request.json()
+        assert body["operationName"] == operation
+        assert body["variables"] == variables
+        if operation == "SmartPvSystems":
+            assert "smartPvSystems(siteReference: $siteReference)" in body["query"]
+        return aresponses.Response(text=json.dumps(payload), headers={"Content-Type": "application/json"})
+
+    for _ in scenarios:
+        aresponses.add(urlsplit(FrankEnergie.DATA_URL).netloc, "/", "POST", respond)
+
+    async with aiohttp.ClientSession() as session:
+        client = FrankEnergie(session, auth_token="synthetic-token")
+        site_a = await client.smart_pv_systems(site_reference="synthetic-site-a")
+        site_b = await client.smart_pv_systems(site_reference="synthetic-site-b")
+        assert site_a is not None
+        assert site_b is not None
+        assert [system.id for system in site_a.systems] == [DEVICE]
+        assert [system.id for system in site_b.systems] == [other]
+        assert site_a.systems[0].connection_ean != site_b.systems[0].connection_ean
+        device_a = site_a.systems[0].id
+        device_b = site_b.systems[0].id
+        p = await client.smart_feed_in_sessions(device_a, START, END)
+        d = await client.smart_feed_in_session_details(device_b, DAY)
+        assert p is not None
+        assert d is not None
+        assert p.device_id == device_a
+        assert d.device_id == device_b
+        with pytest.raises(RequestException):
+            await client.smart_feed_in_session_details(device_a, DAY)
+
+    assert not scenarios
+    aresponses.assert_plan_strictly_followed()
+
+
+@pytest.mark.parametrize("operation", ["period", "day"])
+async def test_expired_token_rate_limit_never_sends_pv_query(operation: str, aresponses: ResponsesMockServer) -> None:
+    """A rate-limited renewal preserves authentication and never sends or retries a PV query."""
+    bodies = []
+
+    async def respond(request):
+        bodies.append(await request.json())
+        return aresponses.Response(status=429, headers={"Retry-After": "9"})
+
+    aresponses.add(urlsplit(FrankEnergie.DATA_URL).netloc, "/", "POST", respond)
+    async with aiohttp.ClientSession() as session:
+        client = FrankEnergie(session, auth_token="synthetic-token", refresh_token="synthetic-refresh")
+        auth = client._auth
+        assert auth is not None
+        auth.token_expires_at = datetime.now(UTC) - timedelta(minutes=10)
+        read = (
+            client.smart_feed_in_sessions(DEVICE, START, END)
+            if operation == "period"
+            else client.smart_feed_in_session_details(DEVICE, DAY)
+        )
+        with pytest.raises(RateLimitException) as raised:
+            await read
+        assert client._auth is auth
+        assert not client._renew_lock.locked()
+
+    assert raised.value.operation_name == "RenewToken"
+    assert raised.value.retry_after == 9
+    assert [body["operationName"] for body in bodies] == ["RenewToken"]
+    aresponses.assert_plan_strictly_followed()
+
+
+@pytest.mark.parametrize("error", [TimeoutError("synthetic-private-timeout"), asyncio.CancelledError()])
+async def test_transport_timeout_or_cancellation_preserves_explicit_recovery(
+    error: BaseException, aresponses: ResponsesMockServer, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Exercise the real query error path without sleeping or mocking the SDK query."""
+    aresponses.add(
+        urlsplit(FrankEnergie.DATA_URL).netloc,
+        "/",
+        "POST",
+        aresponses.Response(
+            text=json.dumps({"data": {"smartFeedInSession": detail()}}),
+            headers={"Content-Type": "application/json"},
+        ),
+    )
+    expected = NetworkError if isinstance(error, TimeoutError) else asyncio.CancelledError
+    async with aiohttp.ClientSession() as session:
+        client = FrankEnergie(session, auth_token="synthetic-token")
+        with patch.object(session, "post", side_effect=error) as send, pytest.raises(expected) as raised:
+            await client.smart_feed_in_session_details(DEVICE, DAY)
+        send.assert_called_once()
+        assert raised.value.__cause__ is None
+        assert "synthetic-private-timeout" not in str(raised.value) + caplog.text
+        result = await client.smart_feed_in_session_details(DEVICE, DAY)
+    assert result is not None
+    assert result.device_id == DEVICE
+    aresponses.assert_plan_strictly_followed()
+
+
+async def test_transport_disabled_service_never_becomes_zero_or_replays(aresponses: ResponsesMockServer) -> None:
+    """An explicit disabled-service response remains an error, not a PV reading."""
+    aresponses.add(
+        urlsplit(FrankEnergie.DATA_URL).netloc,
+        "/",
+        "POST",
+        aresponses.Response(
+            text=json.dumps(
+                {
+                    "data": {"smartFeedInSession": None},
+                    "errors": [{"message": "user-error:smart-feed-in-not-enabled"}],
+                }
+            ),
+            headers={"Content-Type": "application/json"},
+        ),
+    )
+    async with aiohttp.ClientSession() as session:
+        client = FrankEnergie(session, auth_token="synthetic-token")
+        with pytest.raises(RequestException):
+            await client.smart_feed_in_session_details(DEVICE, DAY)
     aresponses.assert_plan_strictly_followed()
