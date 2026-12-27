@@ -71,6 +71,7 @@ def test_enode_annotations_resolve_from_the_legacy_class() -> None:
 
 def test_invoice_aggregation_preserves_public_keys_and_duplicate_totals() -> None:
     """The public invoice mapping and grouping retain their existing contract."""
+    assert models.InvoicePeriodSummary.__required_keys__ == {"Start date", "Period description", "Total amount"}
     first = datetime.fromisoformat("2026-01-01T00:00:00+00:00")
     second = datetime.fromisoformat("2026-01-02T00:00:00+00:00")
     invoices = models.Invoices(
