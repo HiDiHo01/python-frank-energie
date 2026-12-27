@@ -149,6 +149,8 @@ All operations in this table are async. Most result models come from `models.py`
 | Smart Battery | `smart_battery_details(device_id)` | `SmartBatteryDetails \| None` |
 | Smart Battery | `smart_battery_settings(device_id)` | `SmartBatteryAdjustableSettings \| None` |
 | Smart Battery | `smart_battery_sessions(device_id, start_date, end_date)` | `SmartBatterySessions \| None` |
+| Smart Battery | `smart_battery_sessions_enhanced(device_id, start_date, end_date)` | `SmartBatteryEnhancedSessions \| None` |
+| Smart Battery | `smart_battery_session_details(device_id, session_date)` | `SmartBatterySessionDetails \| None` |
 | Smart HVAC | `smart_hvac_status(site_reference)` | `SmartHvac \| None` |
 | Smart HVAC | `smart_hvacs(site_reference)` | `list[SmartHvacDevice]` |
 | Smart HVAC | `smart_hvac(device_id)` | `SmartHvacDevice \| None` |
@@ -379,10 +381,52 @@ Public operations apply their own validation, response parsing, and failure beha
 
 The Android 4.38.0 build 318 bundle references the period
 `SmartBatterySessions` and day-detail `SmartBatterySession` documents.
-The extra period volumes, savings, bonus and compensation and the day
-intervals are app observations only: actual response types, units,
-provider eligibility, compensation accounting and date semantics remain
-unverified. The SDK's existing public period method is unchanged.
+On 27 December 2026 a maintainer-authorized observation of one eligible
+Frank Energie account/device confirmed both populated selections and matching
+device/calendar identities. The maintainer confirmed energy volumes in kWh,
+`ALL_IN` interval prices in EUR/kWh, and monetary values in EUR. The
+`startCharge` and `endCharge` unit is still unspecified; preserve numeric
+values without assuming percentages or battery capacity. Provider/product
+coverage and measurement/settlement semantics beyond this observation remain
+unverified.
+
+The new independent, opt-in methods retain the existing default
+`smart_battery_sessions()` selection, arguments and model unchanged:
+
+```python
+from datetime import date
+
+period = await client.smart_battery_sessions_enhanced(device_id, date(2025, 1, 10), date(2025, 1, 12))
+detail = await client.smart_battery_session_details(device_id, date(2025, 1, 10))
+```
+
+The methods each send one scoped selection through the existing authenticated
+transport (token renewal may occur). There is no fallback to another selection,
+device or site and no background day-by-day polling. Call only for a provider
+capability verified by the consuming application. The original positional
+constructors, model serialization and import paths remain valid; the enhanced
+period model is separate and deliberately does not pretend the unselected
+legacy trading/imbalance fields were returned.
+
+The new public dataclasses preserve real zero, signed values, explicit null
+(including lists and flags), and unknown status separately. Missing selected
+fields, invalid/non-finite values, mismatched device/dates, overlapping or
+out-of-session intervals, null roots and GraphQL errors are rejected as
+`RequestException` rather than interpreted as empty activity. A recognized
+missing-battery response returns `None`; authorization, rate-limit/retry
+metadata, network failures and cancellation otherwise propagate. The parser
+preserves provider calendar dates and explicitly offset timestamps, including
+23/25-hour DST days; it does not invent missing days, fill holes, calculate
+settlement totals, or assume interval resolution or completeness.
+
+The observed signed interval volume convention was positive charge and
+negative discharge, agreeing with independent provider totals. Observed
+period/day results included the reported trading result, Frank Slim and
+congestion compensation; invoice discount also reflected signed EPEX
+correction. Do not recalculate a result, add compensation twice or derive
+amounts from all-in interval prices. Preserve the independent
+`is_provisional` flag even for a `COMPLETE_FINAL` session. A nullable daily
+bonus/savings value is distinct from a reported aggregate zero.
 
 The independent [session diagnostic](https://github.com/HiDiHo01/python-frank-energie/blob/main/scripts/diagnose_frank_battery_sessions.py)
 summarizes selected response-field shapes and counts, not account identifiers,
