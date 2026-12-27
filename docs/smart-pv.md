@@ -123,12 +123,15 @@ python -m scripts.diagnose_frank_feed_in_sessions --offline \
   --start 2026-12-01 --end 2026-12-02 --day 2026-12-02 < sessions.json
 ```
 
-Only with the account owner's authorization, use a known site reference
-and an explicitly selected PV inventory ordinal for that site:
+Only with the account owner's authorization, configure the known site
+reference in the local `.env` as `FRANK_ENERGIE_SITE_REFERENCE` and select
+the PV inventory ordinal for that site. A valid reference may include spaces;
+it must be passed unchanged. An explicit `--site-reference` overrides the
+local configuration.
 
 ```bash
 python -m scripts.diagnose_frank_feed_in_sessions --live --env-file .env \
-  --site-reference SITE_REFERENCE --pv-number 1 \
+  --pv-number 1 \
   --start 2026-12-01 --end 2026-12-02 --day 2026-12-02
 ```
 

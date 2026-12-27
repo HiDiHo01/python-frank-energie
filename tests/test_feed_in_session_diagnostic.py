@@ -13,7 +13,7 @@ from scripts import diagnose_frank_feed_in_sessions as diagnostic
 START = date(2026, 12, 1)
 END = date(2026, 12, 2)
 PRIVATE = "synthetic-private-device"
-SITE = "synthetic-private-site"
+SITE = "1234AB 10"
 ENV = Path(".env")
 LOGIN = {"login": {"authToken": "synthetic-token"}}
 INVENTORY = {
@@ -237,3 +237,32 @@ def test_period_heterogeneous_shapes_are_not_cross_mapped() -> None:
     assert values["periodGeneratedVolume"] == "zero"
     assert values["periodGeneratedVolumeEstimate"] == "null"
     assert values["periodInjectedVolume"] == "positive_number"
+
+
+async def test_env_site_reference_preserves_provider_spaces(tmp_path) -> None:
+    """Site references containing spaces are valid and remain opaque."""
+    env = tmp_path / ".env"
+    env.write_text(
+        'FRANK_EMAIL=example@example.test\nFRANK_PASSWORD=synthetic\nFRANK_ENERGIE_SITE_REFERENCE="1234AB 10"\n',
+        encoding="utf-8",
+    )
+    with patch.object(diagnostic, "request", side_effect=[LOGIN, INVENTORY, PERIOD, DAY]) as fetch:
+        report = await diagnostic.run_live(env, None, 2, START, END, END)
+    assert fetch.call_count == 4
+    assert fetch.call_args_list[1].args[2] == {"siteReference": SITE}
+    assert report["status"] == "observed"
+    assert SITE not in json.dumps(report)
+
+
+async def test_missing_env_reference_fails_before_login(tmp_path) -> None:
+    """Do not guess an account-wide scope when the configured site is missing."""
+    env = tmp_path / ".env"
+    env.write_text("FRANK_EMAIL=example@example.test\nFRANK_PASSWORD=synthetic\n", encoding="utf-8")
+    with (
+        patch.object(diagnostic, "request") as fetch,
+        patch.object(diagnostic, "load_credentials") as credentials,
+        pytest.raises(diagnostic.DiagnosticError, match="FRANK_ENERGIE_SITE_REFERENCE"),
+    ):
+        await diagnostic.run_live(env, None, 2, START, END, END)
+    fetch.assert_not_called()
+    credentials.assert_not_called()

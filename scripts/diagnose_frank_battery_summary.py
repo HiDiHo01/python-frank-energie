@@ -99,7 +99,7 @@ class DiagnosticError(Exception):
     """Represent a diagnostic failure safe to display publicly."""
 
 
-def load_credentials(path: Path) -> tuple[str, str]:
+def load_env_values(path: Path) -> dict[str, str]:
     """Read existing plain or quoted dotenv assignments without executing them."""
     try:
         lines = path.read_text(encoding="utf-8-sig").splitlines()
@@ -120,6 +120,12 @@ def load_credentials(path: Path) -> tuple[str, str]:
                 raise DiagnosticError(f"Invalid quoted .env value on line {number}.")
             value = value[1:end]
         values[key.strip()] = value
+    return values
+
+
+def load_credentials(path: Path) -> tuple[str, str]:
+    """Read credentials from the existing dotenv file without exposing them."""
+    values = load_env_values(path)
     email = values.get("FRANK_EMAIL") or values.get("FRANK_ENERGIE_EMAIL") or values.get("FRANK_ENERGIE_USERNAME")
     password = values.get("FRANK_PASSWORD") or values.get("FRANK_ENERGIE_PASSWORD")
     if not email or "@" not in email or any(char.isspace() for char in email) or not password:
