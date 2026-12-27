@@ -115,7 +115,9 @@ KNOWN_MODES = frozenset(
 )
 KNOWN_ALGORITHMS = frozenset({"t1", "t2", "t3", "unknown"})
 KNOWN_PROVIDERS = frozenset({"ANKER", "SESSY"})
-ENV_KEY_PATTERN = re.compile(r"[A-Za-z_][A-Za-z_0-9]*\Z", re.ASCII)
+_MISSING_OR_INVALID = "<missing-or-invalid>"
+_NOT_AVAILABLE = "<not-available>"
+ENV_KEY_PATTERN = re.compile(r"[A-Za-z_]\w*\Z", re.ASCII)
 
 LOGIN_QUERY = """
 mutation Login($email: String!, $password: String!) {
@@ -168,33 +170,40 @@ def _load_dotenv(file_path: Path) -> dict[str, str]:
         raise DiagnosticError("Cannot read the .env file as UTF-8; check its path and encoding.") from None
 
     for line_number, line in enumerate(lines, 1):
-        stripped_line = line.strip()
-        if not stripped_line or stripped_line.startswith("#"):
-            continue
-        if stripped_line.startswith("export "):
-            stripped_line = stripped_line[7:].lstrip()
-        if "=" not in stripped_line:
-            raise DiagnosticError(f"Malformed .env assignment on line {line_number}.")
-
-        key, raw_value = stripped_line.split("=", 1)
-        key = key.strip()
-        if not ENV_KEY_PATTERN.fullmatch(key):
-            raise DiagnosticError(f"Invalid .env variable name on line {line_number}.")
-
-        value = raw_value.strip()
-        if value.startswith(("'", '"')):
-            quote_char = value[0]
-            closing_quote = value.rfind(quote_char)
-            if closing_quote == 0:
-                raise DiagnosticError(f"Unclosed quoted .env value on line {line_number}.")
-            remainder = value[closing_quote + 1 :].strip()
-            if remainder and not remainder.startswith("#"):
-                raise DiagnosticError(f"Unexpected text after a quoted .env value on line {line_number}.")
-            value = value[1:closing_quote]
-
-        values[key] = value
+        assignment = _parse_env_assignment(line, line_number)
+        if assignment is not None:
+            key, value = assignment
+            values[key] = value
 
     return values
+
+
+def _parse_env_assignment(line: str, line_number: int) -> tuple[str, str] | None:
+    """Validate a single dotenv assignment without interpreting shell syntax."""
+    stripped_line = line.strip()
+    if not stripped_line or stripped_line.startswith("#"):
+        return None
+    if stripped_line.startswith("export "):
+        stripped_line = stripped_line[7:].lstrip()
+    if "=" not in stripped_line:
+        raise DiagnosticError(f"Malformed .env assignment on line {line_number}.")
+
+    key, raw_value = stripped_line.split("=", 1)
+    key = key.strip()
+    if not ENV_KEY_PATTERN.fullmatch(key):
+        raise DiagnosticError(f"Invalid .env variable name on line {line_number}.")
+
+    value = raw_value.strip()
+    if value.startswith(("'", '"')):
+        quote_char = value[0]
+        closing_quote = value.rfind(quote_char)
+        if closing_quote == 0:
+            raise DiagnosticError(f"Unclosed quoted .env value on line {line_number}.")
+        remainder = value[closing_quote + 1 :].strip()
+        if remainder and not remainder.startswith("#"):
+            raise DiagnosticError(f"Unexpected text after a quoted .env value on line {line_number}.")
+        value = value[1:closing_quote]
+    return key, value
 
 
 def _get_credentials(values: dict[str, str]) -> tuple[str, str]:
@@ -250,7 +259,7 @@ def _graphql_request(
         response = connection.getresponse()
         status_code = response.status
         content = response.read(MAX_RESPONSE_BYTES + 1)
-    except (OSError, http.client.HTTPException, TimeoutError):
+    except (OSError, http.client.HTTPException):
         raise DiagnosticError(f"Connection or TLS failure during {operation_name} (request details hidden).") from None
     finally:
         connection.close()
@@ -319,13 +328,13 @@ def _classify_status(summary: dict[str, Any]) -> tuple[str, str]:
 def _safe_timestamp(value: object) -> str:
     """Return a normalized UTC ISO timestamp, never arbitrary source text."""
     if not isinstance(value, str) or len(value) > 48:
-        return "<missing-or-invalid>"
+        return _MISSING_OR_INVALID
     try:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
     except ValueError:
-        return "<missing-or-invalid>"
+        return _MISSING_OR_INVALID
     if parsed.tzinfo is None:
-        return "<missing-or-invalid>"
+        return _MISSING_OR_INVALID
     return parsed.astimezone(UTC).isoformat().replace("+00:00", "Z")
 
 
@@ -350,14 +359,14 @@ def _diagnose_battery(index: int, battery: dict[str, Any], bearer_token: str) ->
     )
     summary = result.get("smartBatterySummary")
     if summary is None:
-        status_kind, raw_status_display = "missing_summary", "<not-available>"
-        timestamp = "<not-available>"
+        status_kind, raw_status_display = "missing_summary", _NOT_AVAILABLE
+        timestamp = _NOT_AVAILABLE
     elif isinstance(summary, dict):
         status_kind, raw_status_display = _classify_status(summary)
         timestamp = _safe_timestamp(summary.get("lastUpdate"))
     else:
-        status_kind, raw_status_display = "invalid_summary", "<not-available>"
-        timestamp = "<not-available>"
+        status_kind, raw_status_display = "invalid_summary", _NOT_AVAILABLE
+        timestamp = _NOT_AVAILABLE
 
     details = result.get("smartBattery")
     settings = details.get("settings") if isinstance(details, dict) else None
