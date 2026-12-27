@@ -20,6 +20,8 @@ jobs:
     permissions:
       contents: read
     runs-on: ubuntu-latest
+    env:
+      POETRY_INSTALLER_ONLY_BINARY: ":all:"
     strategy:
       matrix:
         python-version: ['3.12', '3.13', '3.14']
@@ -65,13 +67,11 @@ jobs:
           poetry config virtualenvs.in-project true
           poetry config installer.only-binary :all:
           poetry --version
-          poetry lock
+          poetry check --lock
 
       - name: Install Dependencies with Poetry
         run: |
-          # poetry add ./python-frank-energie --dev --editable
           poetry install --no-interaction
-          pip install -e ./  # Install the current repository as an editable package
 
       - name: Execute Frank Energie Query
         run: |

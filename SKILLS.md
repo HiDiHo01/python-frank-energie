@@ -740,3 +740,18 @@ variables before changing compatibility arguments for site or price calls.
 - The dated Android 4.38.0 build 318 and authorized provider observations (2026-12-27) support distinct actual, estimated and injected energy totals at period/day level; period rows contain monetary values, not energy volumes, and interval rows do not select injection.
 - Treat requested device and calendar bounds as identity checks. Preserve provider timestamps with offsets, permit variable interval counts (e.g. DST) and keep null, zero and missing distinct; reject incomplete or malformed responses and unknown raw enum text without logging it.
 - Do not infer settlement from arithmetic observed in a single sample, or map new fields onto legacy volume/bonus models. Keep explicit provider reads on demand and use existing site-scoped inventory for selection; no implicit polling, additional requests, or fallback.
+
+## Reproduce CI and publication dependencies
+
+- Lock the complete tool dependency graph separately from SDK runtime requirements.
+  Install wheel-only, hash-checked requirements with `--only-binary=:all:`
+  and `--require-hashes`. Pin build backends and build tools together; use
+  `python -m build --no-isolation` inside the prepared tool environment so
+  an implicit second environment cannot resolve different build dependencies.
+- Verify wheel and sdist metadata before the publication action. Validate the
+  actual locked build locally without a tag or upload; compare artifact bytes
+  and run the documentation exclusion test. Keep generated lockfiles reviewable
+  as generated artifacts and update their direct input files together.
+- Set `POETRY_INSTALLER_ONLY_BINARY` across the install job and use
+  `poetry check --lock` during CI; avoid a redundant editable pip install
+  or dependency re-resolution. A disabled legacy workflow must remain disabled.

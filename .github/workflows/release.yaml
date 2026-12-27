@@ -14,6 +14,8 @@ jobs:
       contents: read
     name: Releasing to PyPi
     runs-on: ubuntu-latest
+    env:
+      POETRY_INSTALLER_ONLY_BINARY: ":all:"
     steps:
       - name: Harden Runner
         uses: step-security/harden-runner@a0aec960f8e7f7f2a0335a089fb53d28a4bedeab # @v2.24.0
@@ -50,12 +52,12 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # @v6.1.0
         with:
           path: ${{ steps.pip-cache.outputs.dir }}
-          key: pip-${{ runner.os }}-v1-${{ steps.python.outputs.python-version }}-${{ hashFiles('.github/workflows/requirements.txt') }}
+          key: pip-${{ runner.os }}-v1-${{ steps.python.outputs.python-version }}-${{ hashFiles('.github/workflows/requirements-legacy.lock') }}
           restore-keys: |
             pip-${{ runner.os }}-v1-${{ steps.python.outputs.python-version }}-
       - name: Install workflow dependencies
         run: |
-          pip install --only-binary :all: -r .github/workflows/requirements.txt
+          python -m pip install --only-binary=:all: --require-hashes -r .github/workflows/requirements-legacy.lock
           # This workflow caches .venv below, so it needs an in-project venv
           # at a stable path to restore into.
           poetry config virtualenvs.create true
@@ -71,7 +73,9 @@ jobs:
             hashFiles('poetry.lock') }}
             venv-${{ runner.os }}-v1-${{ steps.python.outputs.python-version }}-
       - name: Install dependencies
-        run: poetry install --no-interaction
+        run: |
+          poetry check --lock
+          poetry install --no-interaction
       - name: Set package version
         run: |
           version="${{ github.event.release.tag_name }}"
