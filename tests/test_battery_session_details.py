@@ -192,15 +192,17 @@ def test_nullable_number_preserves_zero_and_sign(value: float | None) -> None:
 @pytest.mark.parametrize("value", [True, False, "0", "1.5", float("nan"), -float("inf"), 10**400, [], {}])
 def test_invalid_numbers_are_not_coerced(value: object) -> None:
     """Reject malformed or nonfinite amounts without exposing input."""
+    payload = {**day_payload(), "chargedVolume": value}
     with pytest.raises(RequestException, match="Smart Battery session number"):
-        parse_day({**day_payload(), "chargedVolume": value})
+        parse_day(payload)
 
 
 @pytest.mark.parametrize("value", [0, "false", [], {}])
 def test_invalid_boolean_is_not_coerced(value: object) -> None:
     """Do not infer boolean compliance or congestion."""
+    payload = {**period_payload(), "fairUsePolicyVerified": value}
     with pytest.raises(RequestException, match="session flag"):
-        parse_period({**period_payload(), "fairUsePolicyVerified": value})
+        parse_period(payload)
 
 
 def test_missing_field_does_not_become_null_or_zero() -> None:
@@ -221,10 +223,9 @@ def test_invalid_root_not_successful_absence(value: object) -> None:
 @pytest.mark.parametrize("errors", [None, {}, [{"message": "synthetic-private-upstream"}]])
 def test_partial_or_malformed_envelopes_fail_safely(errors: object) -> None:
     """An error-bearing envelope must not expose partial telemetry."""
+    envelope = {"data": {DAY_ROOT: day_payload()}, "errors": errors}
     with pytest.raises(RequestException, match="contains errors") as raised:
-        SmartBatterySessionDetails.from_dict(
-            {"data": {DAY_ROOT: day_payload()}, "errors": errors}, device_id=DEVICE, session_date=START
-        )
+        SmartBatterySessionDetails.from_dict(envelope, device_id=DEVICE, session_date=START)
     assert "synthetic-private-upstream" not in str(raised.value)
 
 
@@ -234,15 +235,17 @@ def test_partial_or_malformed_envelopes_fail_safely(errors: object) -> None:
 )
 def test_period_mismatch(field: str, value: str) -> None:
     """Refuse the wrong selected device or date bounds."""
+    payload = {**period_payload(), field: value}
     with pytest.raises(RequestException, match="identity mismatch"):
-        parse_period({**period_payload(), field: value})
+        parse_period(payload)
 
 
 @pytest.mark.parametrize(("field", "value"), [("deviceId", "other-device"), ("date", "2025-01-11")])
 def test_day_mismatch(field: str, value: str) -> None:
     """Do not attribute data to another day or device."""
+    payload = {**day_payload(), field: value}
     with pytest.raises(RequestException, match="identity mismatch"):
-        parse_day({**day_payload(), field: value})
+        parse_day(payload)
 
 
 def test_period_rows_must_belong_to_period_and_be_unique() -> None:
@@ -258,8 +261,9 @@ def test_period_rows_must_belong_to_period_and_be_unique() -> None:
 @pytest.mark.parametrize("value", ["not-a-date", "20250110", "2025-01-10T00:00:00Z"])
 def test_day_identity_must_be_calendar_date(value: str) -> None:
     """Do not infer an identity from alternate formats."""
+    payload = {**day_payload(), "date": value}
     with pytest.raises(RequestException, match="session date"):
-        parse_day({**day_payload(), "date": value})
+        parse_day(payload)
 
 
 @pytest.mark.parametrize(
@@ -274,16 +278,18 @@ def test_day_identity_must_be_calendar_date(value: str) -> None:
 )
 def test_invalid_interval_is_not_silently_discarded(interval: dict) -> None:
     """Reject malformed interval data or out-of-session bounds."""
+    payload = {**day_payload(), "intervals": [{**interval_payload(), **interval}]}
     with pytest.raises(RequestException) as raised:
-        parse_day({**day_payload(), "intervals": [{**interval_payload(), **interval}]})
+        parse_day(payload)
     assert "synthetic-private" not in str(raised.value)
 
 
 def test_overlapping_intervals_rejected() -> None:
     """Do not represent two overlapping intervals as independent trade data."""
     interval = interval_payload()
+    payload = {**day_payload(), "intervals": [interval, interval]}
     with pytest.raises(RequestException, match="Overlapping"):
-        parse_day({**day_payload(), "intervals": [interval, interval]})
+        parse_day(payload)
 
 
 def test_unknown_status_safe_and_price_type_opaque(caplog: pytest.LogCaptureFixture) -> None:
@@ -504,8 +510,9 @@ def test_nullable_metadata_is_not_fabricated() -> None:
 )
 def test_incomplete_or_invalid_metadata(field: str, value: object, message: str) -> None:
     """Reject malformed metadata needed to attribute otherwise populated records."""
+    payload = {**day_payload(), field: value}
     with pytest.raises(RequestException, match=message):
-        parse_day({**day_payload(), field: value})
+        parse_day(payload)
 
 
 async def test_malformed_http_payload_rejected_safely() -> None:
