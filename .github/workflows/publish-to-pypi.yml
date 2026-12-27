@@ -65,22 +65,22 @@ jobs:
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # @v6.1.0
         with:
           path: ~/.cache/pip
-          key: ${{ runner.os }}-pip-${{ hashFiles('**/pyproject.toml') }}
+          key: ${{ runner.os }}-pip-${{ hashFiles('.github/workflows/requirements-build.lock') }}
           restore-keys: |
             ${{ runner.os }}-pip-
 
       - name: Install build tools
         run: |
-          python -m pip install --upgrade pip build
+          python -m pip install --only-binary=:all: --require-hashes -r .github/workflows/requirements-build.lock
 
       - name: Build the package
-        run: python -m build
+        run: python -m build --no-isolation
+
+      - name: Verify package metadata
+        run: python -m twine check dist/*
 
       - name: Publish to PyPI
         uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # @release/v1
         with:
           repository-url: https://upload.pypi.org/legacy/  # Change to test.pypi.org for testing
           # repository-url: https://test.pypi.org/legacy/
-
-      - name: Verify package metadata
-        run: python -m pip install --upgrade twine && twine check dist/*
