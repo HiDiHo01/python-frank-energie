@@ -400,6 +400,19 @@ zensical serve
 
 <!-- /coderabbit-ai-generated:v1 -->
 
+## Validate published-distribution candidates outside the checkout
+
+- Build a wheel and sdist from the exact candidate tree, validate metadata and
+  RECORD hashes, and install the wheel in a fresh environment using only the
+  declared runtime dependencies. Import the package from outside the checkout
+  and check version and representative public APIs. A passing development suite
+  cannot prove the wheel imports: a transitive development dependency formerly
+  installed `python-dateutil`, masking the runtime import by `models.py`.
+- When correcting a missing runtime dependency, preserve existing compatible
+  lock resolutions and verify the dependency is in the main group and wheel
+  `Requires-Dist`. Rebuild both artifacts and repeat the isolated install;
+  never use a tag push as a packaging test, because it triggers publication.
+
 ## Synchronize the Home Assistant integration after a published release
 
 - Keep the cross-repository update in `.github/workflows/sync-home-assistant-on-release.yml`, triggered only by `release: published` for stable releases. Verify the tag against the tagged package metadata and wait until PyPI exposes a usable non-yanked wheel before proposing a downstream change.
