@@ -2,7 +2,8 @@
 
 import json
 import logging
-from datetime import UTC, datetime
+from dataclasses import asdict
+from datetime import UTC, date, datetime
 from typing import Any
 from unittest.mock import patch
 
@@ -106,15 +107,27 @@ async def test_smart_battery_sessions(aresponses, snapshot: SnapshotAssertion) -
         assert field_name in query
 
 
-@pytest.mark.parametrize("verified", [True, False])
-async def test_fair_use_policy_public_read(aresponses, verified: bool) -> None:
+@pytest.mark.parametrize(
+    ("payload", "verified"),
+    [
+        ({"fairUsePolicyVerified": True}, True),
+        ({"fairUsePolicyVerified": False}, False),
+        ({"fairUsePolicyVerified": None}, None),
+        ({}, None),
+        ({"fairUsePolicyVerified": 1}, None),
+        ({"fairusePolicyVerified": True}, True),
+        ({"fairUsePolicyVerified": False, "fairusePolicyVerified": True}, False),
+        ({"fairUsePolicyVerified": None, "fairusePolicyVerified": True}, None),
+    ],
+)
+async def test_fair_use_policy_public_read(aresponses, payload: dict[str, object], verified: bool | None) -> None:
     """Parse the selected field through one mocked HTTP request."""
     requests: list[dict[str, Any]] = []
 
     async def handler(request: Any) -> Any:
         requests.append(await request.json())
         return aresponses.Response(
-            text=json.dumps({"data": {"smartBatterySessions": {"fairUsePolicyVerified": verified}}}),
+            text=json.dumps({"data": {"smartBatterySessions": payload}}),
             status=200,
             headers={"Content-Type": "application/json"},
         )
@@ -122,13 +135,25 @@ async def test_fair_use_policy_public_read(aresponses, verified: bool) -> None:
     aresponses.add(SIMPLE_DATA_URL, "/", "POST", handler)
     async with aiohttp.ClientSession() as session:
         api = FrankEnergie(session, auth_token="a", refresh_token="b")  # noqa: S106
-        result = await api.smart_battery_sessions("synthetic-device", datetime.now(UTC), datetime.now(UTC))
+        result = await api.smart_battery_sessions("synthetic-device", date(2026, 12, 1), date(2026, 12, 2))
         await api.close()
     assert result is not None
     assert result.fair_use_policy_verified is verified
-    assert result.fairuse_policy_verified is verified
+    assert result.fairuse_policy_verified is (verified is True)
     assert len(requests) == 1
-    assert "fairUsePolicyVerified" in requests[0]["query"]
+    request = requests[0]
+    assert request["operationName"] == "SmartBatterySessions"
+    variables = request["variables"]
+    assert set(variables) == {"deviceId", "startDate", "endDate"}
+    assert variables["deviceId"] == "synthetic-device"
+    assert variables["startDate"] == "2026-12-01"
+    assert variables["endDate"] == "2026-12-02"
+    query = request["query"]
+    assert "startDate: $startDate" in query
+    assert "endDate: $endDate" in query
+    assert "deviceId: $deviceId" in query
+    assert "fairUsePolicyVerified" in query
+    assert "fairusePolicyVerified" not in query
 
 
 @pytest.mark.parametrize(
@@ -157,6 +182,9 @@ def test_fair_use_policy_mapping(payload: dict[str, object], expected: bool | No
     result = SmartBatterySessions.from_dict({"data": {"smartBatterySessions": payload}})
     assert result.fair_use_policy_verified is expected
     assert result.fairuse_policy_verified is (expected is True)
+    serialized = asdict(result)
+    assert serialized["fair_use_policy_verified"] is expected
+    assert serialized["fairuse_policy_verified"] is (expected is True)
 
 
 def test_fair_use_policy_legacy_constructor() -> None:
