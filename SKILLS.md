@@ -689,6 +689,15 @@ variables before changing compatibility arguments for site or price calls.
   still says "Draft". Once a PR is merged and its branch deleted, start
   any new documentation change from current `main` in a separate PR.
 
+## Refactor standalone battery diagnostics
+
+- Refactor diagnostic classification and dotenv parsing at their existing
+  boundaries. Retain ASCII-only key validation (use `re.ASCII` with `\w`),
+  distinguish null, zero and malformed values, and preserve the ordered
+  one-request-per-device behavior and early stop on error. Verify TLS
+  certificate and hostname checking by inspecting the real SSL context passed
+  to a mocked HTTPS connection, not by disabling validation.
+
 ## Validate Smart Battery provider status evidence
 
 - Keep the provider and observation scope explicit. As of 2026-11-24,
