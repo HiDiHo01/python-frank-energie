@@ -345,3 +345,18 @@ def test_day_decode_recursion_preserves_cli_period(capsys) -> None:
     assert connect.return_value.close.call_count == 4
     assert captured.err == ""
     assert "synthetic-private" not in captured.out
+
+
+@pytest.mark.parametrize("content", [b'{"data":', b"\xff"])
+def test_shared_decoder_sanitizes_invalid_json_and_utf8(content: bytes) -> None:
+    """The common ValueError handler covers malformed JSON and Unicode decoding."""
+    with (
+        patch.object(shared.http.client, "HTTPSConnection") as connect,
+        pytest.raises(shared.DiagnosticError, match=r"^SmartFeedInSession: invalid JSON\.$") as error,
+    ):
+        response = connect.return_value.getresponse.return_value
+        response.status = 200
+        response.read.return_value = content
+        shared.request("SmartFeedInSession", diagnostic.DAY, {})
+    assert error.value.__suppress_context__
+    connect.return_value.close.assert_called_once()
