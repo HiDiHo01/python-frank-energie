@@ -17,6 +17,21 @@ Apply these practices alongside [`AGENTS.md`](AGENTS.md) and [`AI_POLICY.md`](AI
   confirm the expected path and size labels; a YAML check alone cannot prove
   that labeling works.
 
+## Validate Release Drafter configuration against the pinned action
+
+- Release Drafter v8.0.0 rejects the removed `$NUMBER`, `$TITLE` and `$AUTHOR`
+  variables inside `change-template`, `pr-template` and `commit-template`.
+  The generic equivalents are `$CHANGE_REFERENCE`, `$CHANGE_TITLE` and
+  `$CHANGE_AUTHORS`; the reference and authors already render their `#` and `@`
+  prefixes. Only use `$PR_*` in `pr-template` or `$COMMIT_*` in `commit-template`.
+  The version's official variable table and validator are available at the
+  [pinned upstream revision](https://github.com/release-drafter/release-drafter/tree/219950ee989b0cc9e6515de35a006bb6686309b7).
+- Reproduce a configuration failure offline with the action's exact bundled
+  config loader and validator, using local configuration and no token. Check
+  that the old config fails and the corrected config passes; a YAML syntax
+  check alone is not enough. Keep draft generation on `main` and verify the
+  subsequent authorized run after merge, without publishing a release.
+
 ## Publish and maintain GitHub Pages documentation
 
 ### Verified architecture and ownership
