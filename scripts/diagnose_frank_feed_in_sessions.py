@@ -21,7 +21,7 @@ from scripts.diagnose_frank_battery_sessions import (
     shape,
     validate_dates,
 )
-from scripts.diagnose_frank_battery_summary import LOGIN, DiagnosticError, load_credentials, request
+from scripts.diagnose_frank_battery_summary import LOGIN, DiagnosticError, load_credentials, load_env_values, request
 
 INVENTORY = """query SmartPvSystems($siteReference: String!) {
   smartPvSystems(siteReference: $siteReference) { id provider deletedAt }
@@ -129,12 +129,14 @@ def matched(report: dict[str, object]) -> bool:
 
 
 async def run_live(
-    env_file: Path, site_reference: str, pv_number: int, start: date, end: date, day: date
+    env_file: Path, site_reference: str | None, pv_number: int, start: date, end: date, day: date
 ) -> dict[str, object]:
     """Make at most four requests, all data reads bound to the selected site/device."""
     validate_dates(start, end, day)
-    if not site_reference.strip() or any(char.isspace() for char in site_reference):
-        raise DiagnosticError("A nonblank site reference is required.")
+    if site_reference is None:
+        site_reference = (await asyncio.to_thread(load_env_values, env_file)).get("FRANK_ENERGIE_SITE_REFERENCE")
+    if not isinstance(site_reference, str) or not site_reference.strip():
+        raise DiagnosticError("Set FRANK_ENERGIE_SITE_REFERENCE in .env or supply a nonblank site reference.")
     if not 1 <= pv_number <= 25:
         raise DiagnosticError("Choose a PV number between 1 and 25.")
     email, password = await asyncio.to_thread(load_credentials, env_file)
@@ -187,7 +189,7 @@ def main() -> int:
     mode.add_argument("--live", action="store_true")
     mode.add_argument("--offline", action="store_true", help="Read two response envelopes as JSON on stdin.")
     parser.add_argument("--env-file", type=Path, default=Path(".env"))
-    parser.add_argument("--site-reference")
+    parser.add_argument("--site-reference", help="Defaults to FRANK_ENERGIE_SITE_REFERENCE in the selected .env.")
     parser.add_argument("--pv-number", type=int)
     parser.add_argument("--start", type=date.fromisoformat, required=True)
     parser.add_argument("--end", type=date.fromisoformat, required=True)
@@ -196,8 +198,8 @@ def main() -> int:
     try:
         validate_dates(options.start, options.end, options.day)
         if options.live:
-            if options.site_reference is None or options.pv_number is None:
-                raise DiagnosticError("Live mode requires --site-reference and --pv-number.")
+            if options.pv_number is None:
+                raise DiagnosticError("Live mode requires --pv-number.")
             report = asyncio.run(
                 run_live(
                     options.env_file, options.site_reference, options.pv_number, options.start, options.end, options.day
