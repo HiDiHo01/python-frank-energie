@@ -1058,7 +1058,7 @@ class TestFrankEnergieSessionManagement:
         with patch("python_frank_energie.frank_energie.ClientSession") as mock_session_class:
             mock_session = AsyncMock(spec=real_session_class)
             mock_session_class.return_value = mock_session
-            await client._ensure_session()
+            client._ensure_session()
 
             assert client._session == mock_session
             assert client._close_session is True
@@ -1070,7 +1070,7 @@ class TestFrankEnergieSessionManagement:
         mock_session = AsyncMock(spec=aiohttp.ClientSession)
         client = FrankEnergie(clientsession=mock_session)
 
-        await client._ensure_session()
+        client._ensure_session()
 
         assert client._session == mock_session
 
