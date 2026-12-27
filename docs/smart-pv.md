@@ -104,3 +104,38 @@ verified absence.
 
 Related: [python-frank-energie #243](https://github.com/HiDiHo01/python-frank-energie/issues/243)
 and [Home Assistant #455](https://github.com/HiDiHo01/home-assistant-frank_energie/issues/455).
+
+## Session evidence diagnostic (issue #339)
+
+APK 4.38.0 build 318 selects separate generated, estimated generated and
+injected volumes in `SmartFeedInSessions` and `SmartFeedInSession`.
+Period rows contain result and bonus, not volumes. Daily intervals select
+actual/estimated generation and price, **not interval injection**.
+The units, measurement source, accounting and provider eligibility are
+unverified; the public SDK selections and legacy volume models are unchanged.
+
+The independent [diagnostic](https://github.com/HiDiHo01/python-frank-energie/blob/main/scripts/diagnose_frank_feed_in_sessions.py)
+reuses the bounded battery diagnostic transport and shape helpers. Offline,
+supply a JSON array with the period and day GraphQL envelopes in order:
+
+```bash
+python -m scripts.diagnose_frank_feed_in_sessions --offline \
+  --start 2026-12-01 --end 2026-12-02 --day 2026-12-02 < sessions.json
+```
+
+Only with the account owner's authorization, use a known site reference
+and an explicitly selected PV inventory ordinal for that site:
+
+```bash
+python -m scripts.diagnose_frank_feed_in_sessions --live --env-file .env \
+  --site-reference SITE_REFERENCE --pv-number 1 \
+  --start 2026-12-01 --end 2026-12-02 --day 2026-12-02
+```
+
+No unscoped fallback, introspection or retries; at most four requests.
+A mismatching identity or calendar date stops the sequence; timestamp
+shapes are not interpreted as validated date boundaries. A day failure
+preserves the independent period report. Only shapes, signs and counts
+are emitted, not identifiers or measurements. Review before sharing;
+keep raw data and the actual site reference local. Confirm units, site
+attribution and meaning independently before adding public SDK fields.
