@@ -125,7 +125,11 @@ def load_env_values(path: Path) -> dict[str, str]:
 
 def load_credentials(path: Path) -> tuple[str, str]:
     """Read credentials from the existing dotenv file without exposing them."""
-    values = load_env_values(path)
+    return credentials_from_values(load_env_values(path))
+
+
+def credentials_from_values(values: dict[str, str]) -> tuple[str, str]:
+    """Validate credentials from an already parsed dotenv snapshot."""
     email = values.get("FRANK_EMAIL") or values.get("FRANK_ENERGIE_EMAIL") or values.get("FRANK_ENERGIE_USERNAME")
     password = values.get("FRANK_PASSWORD") or values.get("FRANK_ENERGIE_PASSWORD")
     if not email or "@" not in email or any(char.isspace() for char in email) or not password:
@@ -163,7 +167,7 @@ def request(operation: str, query: str, variables: dict[str, str], token: str | 
         raise DiagnosticError(f"{operation}: response exceeds size limit.")
     try:
         result = json.loads(content)
-    except (ValueError, UnicodeError):
+    except (ValueError, UnicodeError, RecursionError):
         raise DiagnosticError(f"{operation}: invalid JSON.") from None
     if not isinstance(result, dict) or result.get("errors") or not isinstance(result.get("data"), dict):
         raise DiagnosticError(f"{operation}: GraphQL error or invalid data; upstream details hidden.")
