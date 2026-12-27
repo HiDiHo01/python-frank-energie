@@ -4,6 +4,13 @@
 from importlib.metadata import PackageNotFoundError, version
 
 from .authentication import Authentication
+from .battery_session_details import (
+    SmartBatteryCongestionCompensation,
+    SmartBatteryEnhancedSessions,
+    SmartBatteryPeriodSession,
+    SmartBatterySessionDetails,
+    SmartBatterySessionInterval,
+)
 from .domain import CountryCode, EnergyType, Resolution
 from .exceptions import (
     AuthException,
@@ -61,6 +68,11 @@ __all__ = [
     "WeightedAveragePriceCategory",
     "WeightedAveragePriceItem",
     "WeightedAveragePrices",
+    "SmartBatteryCongestionCompensation",
+    "SmartBatteryEnhancedSessions",
+    "SmartBatteryPeriodSession",
+    "SmartBatterySessionDetails",
+    "SmartBatterySessionInterval",
     "SmartHvac",
     "SmartHvacConnectRequest",
     "SmartHvacDevice",

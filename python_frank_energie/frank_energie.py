@@ -23,6 +23,7 @@ from aiohttp import ClientError, ClientResponseError, ClientSession
 
 from . import _graphql_transport
 from ._graphql_transport import (
+    BATTERY_SESSION_QUERY_OPERATIONS,
     EXTRA_READ_QUERY_OPERATIONS,
     FEED_IN_SESSION_QUERY_OPERATIONS,
     REDACTED_QUERY_OPERATIONS,
@@ -30,6 +31,13 @@ from ._graphql_transport import (
     SMART_HVAC_QUERY_OPERATIONS,
 )
 from ._insights import period_usage_document, weighted_prices_document
+from .battery_session_details import (
+    BATTERY_DAY_DETAILS_QUERY,
+    BATTERY_PERIOD_DETAILS_QUERY,
+    SmartBatteryEnhancedSessions,
+    SmartBatterySessionDetails,
+    validate_battery_session_request,
+)
 from .exceptions import (
     AuthException,
     AuthRequiredException,
@@ -673,6 +681,8 @@ class FrankEnergie:
             raise RequestException(f"Invalid {operation_name} GraphQL response: expected an object")
         if operation_name == "MonthInsights" and not isinstance(response, dict):
             raise RequestException("Invalid MonthInsights GraphQL response: expected an object")
+        if response and operation_name in BATTERY_SESSION_QUERY_OPERATIONS and not isinstance(response, dict):
+            raise RequestException("Invalid Smart Battery session GraphQL response: expected an object")
         if not response:
             _LOGGER.debug("Empty API response received for operation [%s]", operation_name)
             return {}
@@ -3448,6 +3458,48 @@ class FrankEnergie:
         except ValueError:
             _LOGGER.exception("Failed to parse smart battery settings for device_id %s", device_id)
             return None
+
+    async def smart_battery_sessions_enhanced(
+        self, device_id: str, start_date: date, end_date: date
+    ) -> SmartBatteryEnhancedSessions | None:
+        """Read the explicit enhanced period selection without changing legacy requests.
+
+        Only the known missing-battery response returns None. Other failures,
+        including rate limits and authorization, retain their typed exceptions.
+        """
+        validate_battery_session_request(device_id, start_date, end_date)
+        if not self.is_authenticated:
+            raise AuthRequiredException("Authentication is required.")
+        query = FrankEnergieQuery(
+            BATTERY_PERIOD_DETAILS_QUERY,
+            "SmartBatterySessions",
+            {"deviceId": device_id, "startDate": start_date.isoformat(), "endDate": end_date.isoformat()},
+        )
+        try:
+            response = await self._query(query)
+        except SmartBatteryNotFoundException:
+            return None
+        return SmartBatteryEnhancedSessions.from_dict(
+            response, device_id=device_id, start_date=start_date, end_date=end_date
+        )
+
+    async def smart_battery_session_details(
+        self, device_id: str, session_date: date
+    ) -> SmartBatterySessionDetails | None:
+        """Read one selected day on demand, with no background polling or fallback."""
+        validate_battery_session_request(device_id, session_date, session_date)
+        if not self.is_authenticated:
+            raise AuthRequiredException("Authentication is required.")
+        query = FrankEnergieQuery(
+            BATTERY_DAY_DETAILS_QUERY,
+            "SmartBatterySession",
+            {"deviceId": device_id, "date": session_date.isoformat()},
+        )
+        try:
+            response = await self._query(query)
+        except SmartBatteryNotFoundException:
+            return None
+        return SmartBatterySessionDetails.from_dict(response, device_id=device_id, session_date=session_date)
 
     async def smart_battery_sessions(
         self, device_id: str, start_date: date, end_date: date

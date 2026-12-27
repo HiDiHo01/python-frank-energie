@@ -6,6 +6,7 @@
 
 - Request annual weighted prices with `weighted_average_prices_for_year()`. Opt in to all-in prices, provisional cost fields and granularity on existing Insights calls with `include_details=True`. The SDK preserves partial periods and provider totals (#332).
 - Select a site with `site_reference=` on Smart Battery and Smart PV inventories and on Smart Charging and Smart Feed-In enrollment reads. Omitting it preserves account-level queries (#332).
+- Opt in to verified Smart Battery period results with `smart_battery_sessions_enhanced()` and read one selected day with `smart_battery_session_details()` (#337). Independent typed models retain provider-reported nullable volumes, amounts, provisional compensation and interval values; existing default session queries and models remain unchanged. No extra polling or fallback.
 
 - Read Smart Feed-In generation, estimate, injection, savings and bonus independently via `smart_feed_in_sessions()` and `smart_feed_in_session_details()`; new typed on-demand period/day results preserve null and zero without changing legacy model fields (#339).
 
