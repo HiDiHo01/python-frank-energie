@@ -180,16 +180,18 @@ def test_missing_selected_fields_fail_closed(parser, factory, key: str) -> None:
 @pytest.mark.parametrize("value", [True, "1.0", float("nan"), float("inf"), 10**400, []])
 def test_bad_numeric_values_are_rejected(parser, factory, key: str, value: object) -> None:
     """Reject bool, coercion, overflow and nonfinite numbers."""
+    data = factory(**{key: value})
     with pytest.raises(RequestException, match=key):
-        parser(factory(**{key: value}))
+        parser(data)
 
 
 @pytest.mark.parametrize("parser,factory", [(parse_period, period), (parse_day, detail)])
 def test_wrong_device_fails_without_exposing_identity(parser, factory) -> None:
     """Another device's response is never accepted."""
     private = "synthetic-other-device"
+    data = factory(deviceId=private)
     with pytest.raises(RequestException) as raised:
-        parser(factory(deviceId=private))
+        parser(data)
     assert private not in str(raised.value)
 
 
@@ -197,6 +199,7 @@ def test_wrong_device_fails_without_exposing_identity(parser, factory) -> None:
     "override",
     [
         {"periodStartDate": "2025-06-07"},
+        {"periodStartDate": None},
         {"periodEndDate": "2025-06-11"},
         {"periodStartDate": "20250608"},
         {"periodStartDate": "2025-02-31"},
@@ -218,15 +221,17 @@ def test_wrong_device_fails_without_exposing_identity(parser, factory) -> None:
 )
 def test_invalid_period(override: dict[str, object]) -> None:
     """Require exact selected boundaries and valid nested rows."""
+    data = period(**override)
     with pytest.raises(RequestException):
-        parse_period(period(**override))
+        parse_period(data)
 
 
 def test_duplicate_rows_are_rejected() -> None:
     """Avoid accepting duplicate provider calendar rows."""
     row = period()["sessions"][0]
+    data = period(sessions=[row, row])
     with pytest.raises(RequestException, match="Duplicate"):
-        parse_period(period(sessions=[row, row]))
+        parse_period(data)
 
 
 @pytest.mark.parametrize(
@@ -234,6 +239,8 @@ def test_duplicate_rows_are_rejected() -> None:
     [
         {"date": "2025-06-10"},
         {"sessionStart": "2025-06-09"},
+        {"sessionStart": None},
+        {"status": " "},
         {"sessionStart": "2025-06-09T00:00:00"},
         {"sessionStart": "invalid"},
         {"sessionEnd": "2025-06-09T00:00:00+02:00"},
@@ -246,16 +253,18 @@ def test_duplicate_rows_are_rejected() -> None:
 )
 def test_invalid_day(override: dict[str, object]) -> None:
     """Validate the selected day and temporal interval bounds."""
+    data = detail(**override)
     with pytest.raises(RequestException):
-        parse_day(detail(**override))
+        parse_day(data)
 
 
 def test_missing_nested_value_is_not_null() -> None:
     """An incomplete interval is rejected, even when the missing field can be null."""
     item = interval()
     del item["generatedVolumeEstimate"]
+    data = detail(intervals=[item])
     with pytest.raises(RequestException, match="generatedVolumeEstimate"):
-        parse_day(detail(intervals=[item]))
+        parse_day(data)
 
 
 def test_unknown_status_and_price_do_not_log_provider_text(caplog: pytest.LogCaptureFixture) -> None:
@@ -355,11 +364,12 @@ async def test_invalid_device_no_requests(device) -> None:
 async def test_invalid_dates_no_requests() -> None:
     """Reject backwards periods and datetime inputs, without a network call."""
     client = FrankEnergie(auth_token="synthetic-token")
+    timestamp = datetime.now(UTC)
     with patch.object(client, "_query", new_callable=AsyncMock) as send:
         with pytest.raises(ValueError):
             await client.smart_feed_in_sessions(DEVICE, END, START)
         with pytest.raises(ValueError):
-            await client.smart_feed_in_session_details(DEVICE, datetime.now(UTC))
+            await client.smart_feed_in_session_details(DEVICE, timestamp)
     send.assert_not_awaited()
 
 
