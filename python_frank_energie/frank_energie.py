@@ -24,6 +24,7 @@ from aiohttp import ClientError, ClientResponseError, ClientSession
 from . import _graphql_transport
 from ._graphql_transport import (
     EXTRA_READ_QUERY_OPERATIONS,
+    FEED_IN_SESSION_QUERY_OPERATIONS,
     REDACTED_QUERY_OPERATIONS,
     SITE_READ_OPERATIONS,
     SMART_HVAC_QUERY_OPERATIONS,
@@ -62,6 +63,14 @@ from .extra_queries import (
     smart_charging_response,
 )
 from .extra_queries import USER_SMART_CHARGING_QUERY as USER_SMART_CHARGING_QUERY
+from .feed_in_sessions import (
+    SMART_FEED_IN_SESSION_QUERY,
+    SMART_FEED_IN_SESSIONS_QUERY,
+    SmartFeedInDay,
+    SmartFeedInPeriod,
+)
+from .feed_in_sessions import validate_device_date as _validate_feed_in_device_date
+from .feed_in_sessions import validate_period as _validate_feed_in_period
 from .models import (
     Authentication,
     ContractPriceResolutionChangeResult,
@@ -658,6 +667,8 @@ class FrankEnergie:
             raise RequestException("Invalid Smart HVAC GraphQL response: expected an object")
         if operation_name == "WeightedAveragePrices" and not isinstance(response, dict):
             raise RequestException("Invalid WeightedAveragePrices GraphQL response: expected an object")
+        if operation_name in FEED_IN_SESSION_QUERY_OPERATIONS and not isinstance(response, dict):
+            raise RequestException(f"Invalid {operation_name} GraphQL response: expected an object")
         if operation_name in EXTRA_READ_QUERY_OPERATIONS | SITE_READ_OPERATIONS and not isinstance(response, dict):
             raise RequestException(f"Invalid {operation_name} GraphQL response: expected an object")
         if operation_name == "MonthInsights" and not isinstance(response, dict):
@@ -3630,6 +3641,34 @@ class FrankEnergie:
 
         response = await self._query(query)
         return SmartPvSystemSummary.from_dict(response)
+
+    async def smart_feed_in_sessions(
+        self, device_id: str, start_date: date, end_date: date
+    ) -> SmartFeedInPeriod | None:
+        """Read one selected inclusive PV period without extra requests or derived volumes."""
+        if not self.is_authenticated:
+            raise AuthRequiredException("Authentication is required.")
+        _validate_feed_in_period(device_id, start_date, end_date)
+        query = FrankEnergieQuery(
+            SMART_FEED_IN_SESSIONS_QUERY,
+            "SmartFeedInSessions",
+            {"deviceId": device_id, "startDate": start_date.isoformat(), "endDate": end_date.isoformat()},
+        )
+        return SmartFeedInPeriod.from_dict(
+            await self._query(query), device_id=device_id, start_date=start_date, end_date=end_date
+        )
+
+    async def smart_feed_in_session_details(self, device_id: str, selected_date: date) -> SmartFeedInDay | None:
+        """Read one selected PV day on demand; no period or inventory request is implicit."""
+        if not self.is_authenticated:
+            raise AuthRequiredException("Authentication is required.")
+        _validate_feed_in_device_date(device_id, selected_date)
+        query = FrankEnergieQuery(
+            SMART_FEED_IN_SESSION_QUERY,
+            "SmartFeedInSession",
+            {"deviceId": device_id, "date": selected_date.isoformat()},
+        )
+        return SmartFeedInDay.from_dict(await self._query(query), device_id=device_id, selected_date=selected_date)
 
     _USER_SMART_FEED_IN = SiteRead(
         "UserSmartFeedIn",

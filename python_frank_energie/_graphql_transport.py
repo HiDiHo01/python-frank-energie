@@ -37,10 +37,13 @@ EXTRA_READ_QUERY_OPERATIONS = frozenset(
 SITE_READ_OPERATIONS = frozenset(
     {"PeriodUsageAndCosts", "SmartBatteries", "SmartPvSystems", "EnodeChargers", "UserSmartFeedIn"}
 )
+FEED_IN_SESSION_QUERY_OPERATIONS = frozenset({"SmartFeedInSessions", "SmartFeedInSession"})
+
 REDACTED_QUERY_OPERATIONS = (
     SMART_HVAC_QUERY_OPERATIONS
     | EXTRA_READ_QUERY_OPERATIONS
     | SITE_READ_OPERATIONS
+    | FEED_IN_SESSION_QUERY_OPERATIONS
     | {"WeightedAveragePrices", "RenewToken", "MonthInsights"}
 )
 
@@ -235,6 +238,9 @@ def raise_query_key_error(error: KeyError, operation_name: str) -> Never:
     if operation_name in SMART_HVAC_QUERY_OPERATIONS:
         _LOGGER.error("Invalid Smart HVAC API response during [%s]", operation_name)
         raise NetworkError("Invalid Smart HVAC API response") from None
+    if operation_name in FEED_IN_SESSION_QUERY_OPERATIONS:
+        _LOGGER.error("Invalid API response during [%s]", operation_name)
+        raise NetworkError(f"Invalid {operation_name} API response") from None
     if operation_name in {"WeightedAveragePrices", "RenewToken", "MonthInsights"}:
         _LOGGER.error("Invalid API response during [%s]", operation_name)
         raise NetworkError(f"Invalid {operation_name} API response") from None

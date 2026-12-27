@@ -704,3 +704,10 @@ variables before changing compatibility arguments for site or price calls.
   semantics.
 - Do not add an assumed replacement GraphQL selection. Frank Energie schema
   introspection is prohibited; preserve unknown provider behavior as unknown.
+
+
+### Smart Feed-In session volume evidence (#339)
+
+- The dated Android 4.38.0 build 318 and authorized provider observations (2026-12-27) support distinct actual, estimated and injected energy totals at period/day level; period rows contain monetary values, not energy volumes, and interval rows do not select injection.
+- Treat requested device and calendar bounds as identity checks. Preserve provider timestamps with offsets, permit variable interval counts (e.g. DST) and keep null, zero and missing distinct; reject incomplete or malformed responses and unknown raw enum text without logging it.
+- Do not infer settlement from arithmetic observed in a single sample, or map new fields onto legacy volume/bonus models. Keep explicit provider reads on demand and use existing site-scoped inventory for selection; no implicit polling, additional requests, or fallback.
