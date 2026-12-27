@@ -4739,7 +4739,11 @@ class SmartBatterySession:
 
 @dataclass
 class SmartBatterySessions:
-    """Collection of smart battery trading sessions and period results."""
+    """Collection of smart battery trading sessions and period results.
+
+    Use fair_use_policy_verified to distinguish unknown from explicit false.
+    The legacy fairuse_policy_verified remains a boolean.
+    """
 
     device_id: str
     fairuse_policy_verified: bool
@@ -4757,6 +4761,7 @@ class SmartBatterySessions:
     period_breakdown_epex_correction: float | None = None
     period_breakdown_frank_slim: float | None = None
     period_breakdown_trading_result: float | None = None
+    fair_use_policy_verified: bool | None = None
     # total_trading_result: float
 
     @staticmethod
@@ -4780,9 +4785,14 @@ class SmartBatterySessions:
 
         _LOGGER.debug("SmartBatterySessions data: %s", smart_battery_session_data)
 
+        raw_verified = smart_battery_session_data.get(
+            "fairUsePolicyVerified", smart_battery_session_data.get("fairusePolicyVerified")
+        )
+        verified = raw_verified if isinstance(raw_verified, bool) else None
+
         return SmartBatterySessions(
             device_id=str(smart_battery_session_data.get("deviceId", "")),
-            fairuse_policy_verified=smart_battery_session_data.get("fairusePolicyVerified", False),
+            fairuse_policy_verified=verified is True,
             period_start_date=_parse_iso_datetime(smart_battery_session_data.get("periodStartDate")),
             period_end_date=_parse_iso_datetime(smart_battery_session_data.get("periodEndDate")),
             period_trade_index=smart_battery_session_data.get("periodTradeIndex", None),
@@ -4801,6 +4811,7 @@ class SmartBatterySessions:
             ),
             period_breakdown_frank_slim=_safe_float(smart_battery_session_data.get("periodBreakdownFrankSlim")),
             period_breakdown_trading_result=_safe_float(smart_battery_session_data.get("periodBreakdownTradingResult")),
+            fair_use_policy_verified=verified,
         )
 
     def __iter__(self) -> Iterator:

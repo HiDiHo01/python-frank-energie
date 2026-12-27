@@ -86,8 +86,14 @@ async def test_smart_battery_sessions(aresponses, snapshot: SnapshotAssertion) -
 
     assert sessions is not None
     assert sessions == snapshot
+    assert sessions.fair_use_policy_verified is None
+    assert sessions.fairuse_policy_verified is False
+    assert len(requests) == 1
     query = requests[0]["query"]
     assert requests[0]["operationName"] == "SmartBatterySessions"
+    assert requests[0]["variables"]["deviceId"] == "device_id"
+    assert "fairUsePolicyVerified" in query
+    assert "fairusePolicyVerified" not in query
     for field_name in (
         "periodBreakdownTradingResult",
         "periodBreakdownFrankSlim",
@@ -98,6 +104,66 @@ async def test_smart_battery_sessions(aresponses, snapshot: SnapshotAssertion) -
         "status",
     ):
         assert field_name in query
+
+
+@pytest.mark.parametrize("verified", [True, False])
+async def test_fair_use_policy_public_read(aresponses, verified: bool) -> None:
+    """Parse the selected field through one mocked HTTP request."""
+    requests: list[dict[str, Any]] = []
+
+    async def handler(request: Any) -> Any:
+        requests.append(await request.json())
+        return aresponses.Response(
+            text=json.dumps({"data": {"smartBatterySessions": {"fairUsePolicyVerified": verified}}}),
+            status=200,
+            headers={"Content-Type": "application/json"},
+        )
+
+    aresponses.add(SIMPLE_DATA_URL, "/", "POST", handler)
+    async with aiohttp.ClientSession() as session:
+        api = FrankEnergie(session, auth_token="a", refresh_token="b")  # noqa: S106
+        result = await api.smart_battery_sessions("synthetic-device", datetime.now(UTC), datetime.now(UTC))
+        await api.close()
+    assert result is not None
+    assert result.fair_use_policy_verified is verified
+    assert result.fairuse_policy_verified is verified
+    assert len(requests) == 1
+    assert "fairUsePolicyVerified" in requests[0]["query"]
+
+
+@pytest.mark.parametrize(
+    ("payload", "expected"),
+    [
+        ({"fairUsePolicyVerified": True}, True),
+        ({"fairUsePolicyVerified": False}, False),
+        ({"fairUsePolicyVerified": None}, None),
+        ({}, None),
+        ({"fairUsePolicyVerified": "true"}, None),
+        ({"fairUsePolicyVerified": 1}, None),
+        ({"fairUsePolicyVerified": 0}, None),
+        ({"fairUsePolicyVerified": []}, None),
+        ({"fairUsePolicyVerified": {}}, None),
+        ({"fairusePolicyVerified": True}, True),
+        ({"fairusePolicyVerified": False}, False),
+        ({"fairusePolicyVerified": "false"}, None),
+        ({"fairUsePolicyVerified": False, "fairusePolicyVerified": True}, False),
+        ({"fairUsePolicyVerified": True, "fairusePolicyVerified": False}, True),
+        ({"fairUsePolicyVerified": None, "fairusePolicyVerified": True}, None),
+        ({"fairUsePolicyVerified": "invalid", "fairusePolicyVerified": True}, None),
+    ],
+)
+def test_fair_use_policy_mapping(payload: dict[str, object], expected: bool | None) -> None:
+    """Preserve provider booleans and distinguish unknown from false."""
+    result = SmartBatterySessions.from_dict({"data": {"smartBatterySessions": payload}})
+    assert result.fair_use_policy_verified is expected
+    assert result.fairuse_policy_verified is (expected is True)
+
+
+def test_fair_use_policy_legacy_constructor() -> None:
+    """Keep the original positional arguments and legacy attribute."""
+    result = SmartBatterySessions("synthetic-device", True, None, None, None, None, None, None, None, None, None, [])
+    assert result.fairuse_policy_verified is True
+    assert result.fair_use_policy_verified is None
 
 
 def test_smart_battery_sessions_period_breakdowns_preserve_signed_zero_and_missing_values() -> None:
