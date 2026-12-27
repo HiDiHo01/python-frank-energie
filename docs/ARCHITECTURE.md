@@ -362,6 +362,16 @@ Public operations apply their own validation, response parsing, and failure beha
   `smart_battery_sessions()` propagates `RateLimitException` unchanged and
   returns `None` for a not-found error or other caught request failures.
   Its model parsing occurs after the request exception handler.
+  The query requests the case-sensitive `fairUsePolicyVerified` field.
+  `SmartBatterySessions.fair_use_policy_verified` preserves explicit booleans;
+  missing, null, and non-boolean values return `None` (unknown). For backwards
+  compatibility the legacy `fairusePolicyVerified` response spelling is accepted
+  only when the canonical key is absent. The existing boolean
+  `fairuse_policy_verified` is true only for verified true and otherwise false;
+  callers needing an unknown state should use the optional attribute. Existing
+  positional constructors remain valid; direct construction defaults the new
+  field to unknown. This is a parsing fix, not evidence of the provider's
+  fair-use rules, eligibility, or compliance semantics.
 
 See the [inventory](https://github.com/HiDiHo01/python-frank-energie/blob/main/tests/test_device_inventories.py),
 [control](https://github.com/HiDiHo01/python-frank-energie/blob/main/tests/test_smart_controls_mutations.py), and

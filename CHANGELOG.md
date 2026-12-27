@@ -9,6 +9,8 @@
 
 ### Fixed
 
+- Parse the case-sensitive Smart Battery session field `fairUsePolicyVerified` correctly. Use the new optional `fair_use_policy_verified` attribute for true, false or unknown; the legacy boolean `fairuse_policy_verified` remains available (Home Assistant #550).
+
 - Bind the supplied site in the `EnodeChargers` GraphQL document. Site-specific reads never retry without the site. Redact provider errors for these reads and period usage (#332).
 - Preserve usable legacy usage data alongside unclassified GraphQL errors. Detailed reads require error-free results. Sensitive reads now report malformed UTF-8 through the same safe error as invalid JSON (#332).
 - Reject malformed calendar periods and distinguish a missing `userSmartFeedIn` root from explicit null (#332).
