@@ -51,6 +51,10 @@ def test_distribution_is_checked_before_publication() -> None:
     assert names.index("Verify package metadata") < names.index("Publish to PyPI")
     build = steps[names.index("Build the package")]
     assert "python -m build --no-isolation" in build["run"]
+    metadata = steps[names.index("Verify package metadata")]
+    assert metadata["run"].strip() == "python -m twine check dist/*"
+    publish = steps[names.index("Publish to PyPI")]
+    assert publish["uses"].startswith("pypa/gh-action-pypi-publish@")
 
 
 @pytest.mark.parametrize(("workflow", "job"), [("linting.yaml", "precommit"), ("run_query.yml", "run-query")])
