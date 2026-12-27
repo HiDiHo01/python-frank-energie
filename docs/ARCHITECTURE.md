@@ -411,8 +411,8 @@ legacy trading/imbalance fields were returned.
 The new public dataclasses preserve real zero, signed values, explicit null
 (including lists and flags), and unknown status separately. Missing selected
 fields, invalid/non-finite values, mismatched device/dates, overlapping or
-out-of-session intervals, null roots and GraphQL errors are rejected as
-`RequestException` rather than interpreted as empty activity. A recognized
+out-of-session intervals, null roots and error-bearing result envelopes are
+rejected as `RequestException` rather than interpreted as empty activity. A recognized
 missing-battery response returns `None`; authorization, rate-limit/retry
 metadata, network failures and cancellation otherwise propagate. The parser
 preserves provider calendar dates and explicitly offset timestamps, including
