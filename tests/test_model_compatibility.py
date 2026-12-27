@@ -67,3 +67,21 @@ def test_enode_annotations_resolve_from_the_legacy_class() -> None:
     """Keep runtime annotation lookups working on models and their constructors."""
     assert get_type_hints(models.EnodeVehicle)["charge_state"] is models.ChargeState
     assert get_type_hints(models.EnodeVehicle.__init__)["last_seen"] == datetime | None
+
+
+def test_invoice_aggregation_preserves_public_keys_and_duplicate_totals() -> None:
+    """The public invoice mapping and grouping retain their existing contract."""
+    first = datetime.fromisoformat("2026-01-01T00:00:00+00:00")
+    second = datetime.fromisoformat("2026-01-02T00:00:00+00:00")
+    invoices = models.Invoices(
+        all_periods_invoices=[
+            models.Invoice("synthetic-one", first, "January", 1.0),
+            models.Invoice("synthetic-two", second, "January", 2.0),
+        ]
+    )
+    assert invoices.get_all_invoices_dict() == {
+        "January": {"Start date": first, "Period description": "January", "Total amount": 3.0}
+    }
+    assert invoices.get_all_invoices_dict_per_year() == {
+        2026: {"Start date": second, "Period description": "Total for 2026", "Total amount": 3.0}
+    }

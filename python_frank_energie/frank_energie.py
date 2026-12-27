@@ -14,7 +14,7 @@ import sys
 import time
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
-from datetime import UTC, date, datetime, timedelta
+from datetime import UTC, date, datetime
 from importlib.metadata import PackageNotFoundError
 from importlib.metadata import version as _pkg_version
 from typing import Any, Never, TypeVar
@@ -134,6 +134,8 @@ _SMART_BATTERY_DETAIL_SAFE_FAILURES = frozenset(
         "parse_error",
     }
 )
+_AUTHENTICATION_REQUIRED = "Authentication is required."
+_INVALID_SITE_REFERENCE = "A valid non-empty site_reference must be provided."
 _SMART_BATTERY_DETAIL_REPORTED_FAILURES: set[str] = set()
 _GRAPHQL_VALIDATION_MESSAGE = "Graphql validation error"
 _INVALID_GRAPHQL_ERROR_STRUCTURE = "Invalid GraphQL error structure"
@@ -567,7 +569,7 @@ class FrankEnergie:
         user_agent = f"FrankEnergie/{version} {system}/{release} {system_platform}"
         return user_agent
 
-    async def _ensure_session(self) -> None:
+    def _ensure_session(self) -> None:
         """Ensure that a ClientSession is available."""
         if self._session is None:
             self._session = ClientSession()
@@ -637,7 +639,7 @@ class FrankEnergie:
             list(self._last_variables.keys()) if self._last_variables else None,
         )
 
-        await self._ensure_session()
+        self._ensure_session()
         if self._session is None:
             raise FrankEnergieException("Client session not initialized")
 
@@ -1107,7 +1109,7 @@ class FrankEnergie:
         """
         async with self._credential_transition():
             if self._auth is None:
-                raise AuthRequiredException("Authentication is required.")
+                raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
 
             query = FrankEnergieQuery(
                 self._RENEWAL_QUERY,
@@ -1153,7 +1155,7 @@ class FrankEnergie:
             raise FrankEnergieException("A valid site_reference must be provided.")
 
         if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
 
         query = FrankEnergieQuery(
             """
@@ -1208,10 +1210,10 @@ class FrankEnergie:
             RequestException: When the GraphQL response is malformed.
         """
         if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
 
         if not isinstance(site_reference, str) or not site_reference.strip():
-            raise FrankEnergieException("A valid non-empty site_reference must be provided.")
+            raise FrankEnergieException(_INVALID_SITE_REFERENCE)
 
         if (
             not isinstance(date, str)
@@ -1292,10 +1294,10 @@ class FrankEnergie:
             FrankEnergieException: If the request fails.
         """
         if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
 
         if not isinstance(site_reference, str) or not site_reference.strip():
-            raise FrankEnergieException("A valid non-empty site_reference must be provided.")
+            raise FrankEnergieException(_INVALID_SITE_REFERENCE)
 
         query = FrankEnergieQuery(
             """
@@ -1372,10 +1374,10 @@ class FrankEnergie:
             RateLimitException: If the API asks the caller to retry later.
         """
         if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
 
         if not isinstance(site_reference, str) or not site_reference.strip():
-            raise ValueError("A valid non-empty site_reference must be provided.")
+            raise ValueError(_INVALID_SITE_REFERENCE)
 
         query = FrankEnergieQuery(
             """
@@ -1434,7 +1436,7 @@ class FrankEnergie:
             AuthRequiredException: If the client is not authenticated.
         """
         if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
 
         query = FrankEnergieQuery(
             """
@@ -1474,7 +1476,7 @@ class FrankEnergie:
             AuthRequiredException: If the client is not authenticated.
         """
         if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
 
         query = FrankEnergieQuery(
             """
@@ -1538,7 +1540,7 @@ class FrankEnergie:
             ValueError: If ``input_data`` is missing the required ``id`` field or both 'id' and 'vehicleId' are present.
         """
         if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
 
         api_input = self._map_charge_settings_input(input_data, "vehicleId")
 
@@ -1587,7 +1589,7 @@ class FrankEnergie:
             ValueError: If ``input_data`` is missing the required ``id`` field or both 'id' and 'chargerId' are present.
         """
         if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
 
         api_input = self._map_charge_settings_input(input_data, "chargerId")
 
@@ -1628,7 +1630,7 @@ class FrankEnergie:
             AuthRequiredException: If the client is not authenticated.
         """
         if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
 
         query = FrankEnergieQuery(
             """
@@ -1668,7 +1670,7 @@ class FrankEnergie:
             AuthRequiredException: If the client is not authenticated.
         """
         if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
 
         query = FrankEnergieQuery(
             """
@@ -1706,7 +1708,7 @@ class FrankEnergie:
             AuthRequiredException: If the client is not authenticated.
         """
         if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
 
         query = FrankEnergieQuery(
             """
@@ -1754,7 +1756,7 @@ class FrankEnergie:
             AuthRequiredException: If the client is not authenticated.
         """
         if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
 
         query = FrankEnergieQuery(
             """
@@ -1814,7 +1816,7 @@ class FrankEnergie:
             AuthRequiredException: If the client is not authenticated.
         """
         if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
 
         query = FrankEnergieQuery(
             """
@@ -1864,7 +1866,7 @@ class FrankEnergie:
             AuthRequiredException: If the client is not authenticated.
         """
         if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
 
         query = FrankEnergieQuery(
             """
@@ -1913,7 +1915,7 @@ class FrankEnergie:
         """
         async with self._credential_transition():
             if not self.is_authenticated:
-                raise AuthRequiredException("Authentication is required.")
+                raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
 
             query = FrankEnergieQuery(
                 self._LOGOUT_QUERY,
@@ -1957,7 +1959,7 @@ class FrankEnergie:
             AuthRequiredException: If the client is not authenticated.
         """
         if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
 
         query = FrankEnergieQuery(
             """
@@ -1997,10 +1999,10 @@ class FrankEnergie:
         """Fetch authenticated user data."""
 
         if self._auth is None:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
 
         if site_reference is None or not isinstance(site_reference, str) or not site_reference.strip():
-            raise ValueError("A valid non-empty site_reference must be provided.")
+            raise ValueError(_INVALID_SITE_REFERENCE)
 
         query = FrankEnergieQuery(
             """
@@ -2155,10 +2157,10 @@ class FrankEnergie:
         """
 
         if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
 
         if not site_reference or not isinstance(site_reference, str) or not site_reference.strip():
-            raise ValueError("A valid non-empty site_reference must be provided.")
+            raise ValueError(_INVALID_SITE_REFERENCE)
 
         query = FrankEnergieQuery(
             """
@@ -2345,7 +2347,7 @@ class FrankEnergie:
     async def UserSites(self, site_reference: str | None = None) -> UserSites:
         """Fetch delivery sites. The optional argument is for compatibility."""
         if self._auth is None:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
 
         query = FrankEnergieQuery(
             """
@@ -2397,7 +2399,7 @@ class FrankEnergie:
                 response is invalid or cannot be parsed.
         """
         if self._auth is None:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
 
         if connection_id is None:
             raise ValueError("connection_id must be provided")
@@ -2460,7 +2462,7 @@ class FrankEnergie:
     ) -> ContractPriceResolutionChangeResult | None:
         """Request a change to the contract price resolution."""
         if self._auth is None:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
 
         if not isinstance(connection_id, str) or not connection_id.strip():
             raise ValueError("connection_id must be provided and be a non-empty string")
@@ -2551,13 +2553,13 @@ class FrankEnergie:
     async def _extra_read_query(self, operation_name: str, query_text: str) -> dict[str, object]:
         """Execute one historical read-only operation through the normal authenticated transport."""
         if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
         return await self._query(FrankEnergieQuery(query_text, operation_name, {}))
 
     def _site_query(self, operation: SiteRead, site_reference: str | None) -> FrankEnergieQuery:
         """Bind an optional site once, preserving the original unscoped request on omission."""
         if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
         if site_reference is None:
             return FrankEnergieQuery(operation.document(), operation.operation_name)
         _validate_site_reference(site_reference)
@@ -2598,7 +2600,7 @@ class FrankEnergie:
         """Fetch a minimal Me payload containing authenticated user countryCode."""
 
         if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
 
         query = FrankEnergieQuery(
             """
@@ -2618,10 +2620,10 @@ class FrankEnergie:
     async def user(self, site_reference: str | None = None) -> User:
         """Fetch authenticated user data."""
         if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
 
         if site_reference is None or not isinstance(site_reference, str) or not site_reference.strip():
-            raise ValueError("A valid non-empty site_reference must be provided.")
+            raise ValueError(_INVALID_SITE_REFERENCE)
 
         query = FrankEnergieQuery(
             """
@@ -2795,7 +2797,7 @@ class FrankEnergie:
         distinct from a missing or malformed response, which raises.
         """
         if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
         self._require_smart_hvac_argument(site_reference, "site_reference")
 
         query = FrankEnergieQuery(
@@ -2825,7 +2827,7 @@ class FrankEnergie:
     async def smart_hvacs(self, site_reference: str) -> list[SmartHvacDevice]:
         """Fetch a site-specific inventory of Smart HVAC devices."""
         if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
         self._require_smart_hvac_argument(site_reference, "site_reference")
 
         query = FrankEnergieQuery(
@@ -2878,7 +2880,7 @@ class FrankEnergie:
     async def smart_hvac(self, device_id: str) -> SmartHvacDevice | None:
         """Fetch one HVAC device by ID; a null API field means no device."""
         if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
         self._require_smart_hvac_argument(device_id, "device_id")
 
         query = FrankEnergieQuery(
@@ -2914,7 +2916,7 @@ class FrankEnergie:
     async def smart_hvac_summary(self, device_id: str) -> SmartHvacSummary | None:
         """Fetch provider-reported device statuses without inferring running state."""
         if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
         self._require_smart_hvac_argument(device_id, "device_id")
 
         query = FrankEnergieQuery(
@@ -2944,7 +2946,7 @@ class FrankEnergie:
     async def smart_hvac_connect_requests(self) -> list[SmartHvacConnectRequest]:
         """Fetch Smart HVAC connection requests independently from device inventory."""
         if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
 
         query = FrankEnergieQuery(
             """
@@ -2975,12 +2977,12 @@ class FrankEnergie:
         end_date: date | None = None,
         resolution: PriceResolution = "PT15M",
     ) -> MarketPrices:
-        """Get market prices for a country served via the 'x-country' header (e.g. BE, FR)."""
+        """Get market prices for one date via the 'x-country' header (e.g. BE, FR).
+
+        The legacy end_date argument remains accepted; this query selects one date.
+        """
         if start_date is None:
             start_date = datetime.now(UTC).date()
-        if end_date is None:
-            end_date = start_date + timedelta(days=1)
-
         headers = {"x-country": country}
 
         query = FrankEnergieQuery(
@@ -3102,7 +3104,7 @@ class FrankEnergie:
         resolution parameters remain accepted for compatibility.
         """
         if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
 
         if not start_date:
             start_date = date.today()
@@ -3173,7 +3175,7 @@ class FrankEnergie:
     ) -> WeightedAveragePrices:
         """Fetch weighted prices for YYYY-MM, optionally including all-in prices and granularity."""
         if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
         _validate_site_reference(site_reference)
         if not isinstance(month, str) or re.fullmatch(r"\d{4}-\d{2}", month) is None:
             raise ValueError("The 'month' must use YYYY-MM format, for example '2025-03'.")
@@ -3188,7 +3190,7 @@ class FrankEnergie:
     async def weighted_average_prices_for_year(self, site_reference: str, year: str) -> WeightedAveragePrices:
         """Fetch the provider's detailed weighted prices for YYYY in one request."""
         if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
         _validate_site_reference(site_reference)
         if not isinstance(year, str) or re.fullmatch(r"\d{4}", year, flags=re.ASCII) is None or year == "0000":
             raise ValueError("The 'year' must be a calendar year in YYYY format.")
@@ -3222,7 +3224,7 @@ class FrankEnergie:
         FrankEnergieException wrapper.
         """
         if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
         if not isinstance(site_reference, str) or not site_reference.strip():
             raise ValueError("The 'site_reference' must not be empty.")
         if not start_date:
@@ -3278,7 +3280,7 @@ class FrankEnergie:
     async def smart_battery_details(self, device_id: str) -> SmartBatteryDetails | None:
         """Retrieve smart battery details and summary."""
         if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
 
         if not device_id:
             raise ValueError("Missing required device_id for smart_battery_sessions")
@@ -3378,7 +3380,7 @@ class FrankEnergie:
             ValueError: If ``device_id`` is empty.
         """
         if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
 
         if not device_id:
             raise ValueError("Missing required device_id for smart_battery_settings")
@@ -3469,7 +3471,7 @@ class FrankEnergie:
         """
         validate_battery_session_request(device_id, start_date, end_date)
         if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
         query = FrankEnergieQuery(
             BATTERY_PERIOD_DETAILS_QUERY,
             "SmartBatterySessions",
@@ -3489,7 +3491,7 @@ class FrankEnergie:
         """Read one selected day on demand, with no background polling or fallback."""
         validate_battery_session_request(device_id, session_date, session_date)
         if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
         query = FrankEnergieQuery(
             BATTERY_DAY_DETAILS_QUERY,
             "SmartBatterySession",
@@ -3552,7 +3554,7 @@ class FrankEnergie:
         }
         """
         if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
 
         if not device_id:
             raise ValueError("Missing required device_id for smart_battery_sessions")
@@ -3680,7 +3682,7 @@ class FrankEnergie:
         Returns summary data for the PV system.
         """
         if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
 
         if not isinstance(device_id, str) or not device_id.strip():
             raise ValueError("device_id must be a non-empty string")
@@ -3699,7 +3701,7 @@ class FrankEnergie:
     ) -> SmartFeedInPeriod | None:
         """Read one selected inclusive PV period without extra requests or derived volumes."""
         if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
         _validate_feed_in_period(device_id, start_date, end_date)
         query = FrankEnergieQuery(
             SMART_FEED_IN_SESSIONS_QUERY,
@@ -3713,7 +3715,7 @@ class FrankEnergie:
     async def smart_feed_in_session_details(self, device_id: str, selected_date: date) -> SmartFeedInDay | None:
         """Read one selected PV day on demand; no period or inventory request is implicit."""
         if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
         _validate_feed_in_device_date(device_id, selected_date)
         query = FrankEnergieQuery(
             SMART_FEED_IN_SESSION_QUERY,
@@ -3803,7 +3805,7 @@ class FrankEnergie:
         Return a complete inventory; raise on failed or malformed responses.
         """
         if not self.is_authenticated:
-            raise AuthRequiredException("Authentication is required.")
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
 
         query = FrankEnergieQuery(
             self.ENODE_VEHICLES_QUERY,

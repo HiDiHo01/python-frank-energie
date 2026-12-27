@@ -15,7 +15,7 @@ from datetime import UTC, date, datetime, timedelta
 from enum import StrEnum
 from functools import partial
 from statistics import mean
-from typing import Any, TypedDict, cast
+from typing import Any, Final, TypedDict, cast
 from zoneinfo import ZoneInfo
 
 import jwt
@@ -84,8 +84,12 @@ FETCH_TOMORROW_HOUR_UTC = 11
 LOCAL_TZ = ZoneInfo("Europe/Amsterdam")
 _INVALID_MONTH_INSIGHTS_READING_DATE = "Invalid MonthInsights lastMeterReadingDate"
 _ERROR_NO_MARKET_PRICES = "No marketprices found"
+_UNKNOWN_ERROR = "Unknown error"
+_UNKNOWN_API_ERROR = "Unknown API error"
+_UNEXPECTED_RESPONSE = "Unexpected response"
+_MISSING_RESPONSE_DATA = "Missing 'data' in response"
 _MONTH_INSIGHTS_PERIOD_PATTERN = re.compile(r"(?!0000)\d{4}-(?:0[1-9]|1[0-2])", re.ASCII)
-_MONTH_SUMMARY_PERIOD_ID_PATTERN = re.compile(r"[^|\s]+\|(?P<period>[0-9]{4}-(?:0[1-9]|1[0-2]))")
+_MONTH_SUMMARY_PERIOD_ID_PATTERN = re.compile(r"[^|\s]+\|(?P<period>(?a:\d){4}-(?:0[1-9]|1[0-2]))")
 
 
 # Unknown upstream strings are never logged verbatim unless every component
@@ -428,6 +432,14 @@ InvoicePeriodSummary = TypedDict(
 )
 
 
+_INVOICE_TOTAL_AMOUNT: Final = "Total amount"
+
+
+def _invoice_period_summary(start: datetime | None, period: str | None, total: float) -> InvoicePeriodSummary:
+    """Create the existing invoice summary mapping with exactly its public keys."""
+    return {"Start date": start, "Period description": period, "Total amount": total}
+
+
 @dataclass
 class Invoice:
     """Represents invoice information, including the start date, period
@@ -560,13 +572,9 @@ class Invoices:
             period = invoice.PeriodDescription
 
             if period in invoices_dict:
-                invoices_dict[period]["Total amount"] += invoice.TotalAmount
+                invoices_dict[period][_INVOICE_TOTAL_AMOUNT] += invoice.TotalAmount
             else:
-                invoices_dict[period] = {
-                    "Start date": invoice.StartDate,
-                    "Period description": period,
-                    "Total amount": invoice.TotalAmount,
-                }
+                invoices_dict[period] = _invoice_period_summary(invoice.StartDate, period, invoice.TotalAmount)
 
         return invoices_dict
 
@@ -580,26 +588,16 @@ class Invoices:
         for invoice in self.get_invoices_for_year(current_year):
             period = invoice.PeriodDescription
             if period in invoices_dict:
-                invoices_dict[period]["Total amount"] += invoice.TotalAmount
+                invoices_dict[period][_INVOICE_TOTAL_AMOUNT] += invoice.TotalAmount
             else:
-                invoices_dict[period] = {
-                    "Start date": invoice.StartDate,
-                    "Period description": period,
-                    "Total amount": invoice.TotalAmount,
-                }
+                invoices_dict[period] = _invoice_period_summary(invoice.StartDate, period, invoice.TotalAmount)
 
         return invoices_dict
 
     def get_all_invoices_dict_per_year(self) -> dict[int, InvoicePeriodSummary]:
         """Calculate total invoice amounts per year."""
         all_invoices_dict: defaultdict[int, InvoicePeriodSummary] = defaultdict(
-            lambda: InvoicePeriodSummary(
-                **{
-                    "Start date": None,
-                    "Period description": None,
-                    "Total amount": 0.0,
-                }
-            )
+            lambda: _invoice_period_summary(None, None, 0.0)
         )
 
         for invoice in self.all_periods_invoices:
@@ -608,7 +606,7 @@ class Invoices:
 
             entry["Start date"] = invoice.StartDate
             entry["Period description"] = f"Total for {year}"
-            entry["Total amount"] += invoice.TotalAmount
+            entry[_INVOICE_TOTAL_AMOUNT] += invoice.TotalAmount
 
         return dict(all_invoices_dict)
 
@@ -622,13 +620,9 @@ class Invoices:
             period = invoice.PeriodDescription
 
             if period in invoices_dict:
-                invoices_dict[period]["Total amount"] += invoice.TotalAmount
+                invoices_dict[period][_INVOICE_TOTAL_AMOUNT] += invoice.TotalAmount
             else:
-                invoices_dict[period] = {
-                    "Start date": invoice.StartDate,  # al lokaal
-                    "Period description": period,
-                    "Total amount": invoice.TotalAmount,
-                }
+                invoices_dict[period] = _invoice_period_summary(invoice.StartDate, period, invoice.TotalAmount)
 
         return invoices_dict
 
@@ -748,7 +742,7 @@ class Invoices:
 
         errors = data.get("errors")
         if isinstance(errors, list) and errors and isinstance(errors[0], dict):
-            raise RequestException(errors[0].get("message", "Unknown error"))
+            raise RequestException(errors[0].get("message", _UNKNOWN_ERROR))
 
         inner = data.get("data")
         payload = inner.get("invoices") if isinstance(inner, dict) else None
@@ -890,7 +884,7 @@ class PeriodUsageAndCosts:
         _validate_usage_errors(data.get("errors", []), require_details=require_details)
         payload = data.get("data")
         if not isinstance(payload, dict):
-            raise RequestException("Missing 'data' in response")
+            raise RequestException(_MISSING_RESPONSE_DATA)
         period = payload.get("periodUsageAndCosts")
         if not isinstance(period, dict):
             if require_details:
@@ -1020,7 +1014,7 @@ class UserSites:
         """Parse the response from the UserSites query."""
         errors = data.get("errors")
         if isinstance(errors, list) and errors and isinstance(errors[0], dict):
-            raise RequestException(errors[0].get("message", "Unknown error"))
+            raise RequestException(errors[0].get("message", _UNKNOWN_ERROR))
 
         inner = data.get("data")
         user_sites = inner.get("userSites") if isinstance(inner, dict) else None
@@ -1087,7 +1081,7 @@ class InviteLink:
 
         errors = data.get("errors")
         if errors and isinstance(errors, list) and len(errors) > 0:
-            message = errors[0].get("message") if isinstance(errors[0], dict) else "Unknown error"
+            message = errors[0].get("message") if isinstance(errors[0], dict) else _UNKNOWN_ERROR
             raise RequestException(message)
 
         if "id" in data and "slug" in data:
@@ -1168,7 +1162,7 @@ class PushNotificationPriceAlert:
 
         errors = data.get("errors")
         if isinstance(errors, list) and errors:
-            error_msg = errors[0].get("message", "Unknown error") if isinstance(errors[0], dict) else "Unknown error"
+            error_msg = errors[0].get("message", _UNKNOWN_ERROR) if isinstance(errors[0], dict) else _UNKNOWN_ERROR
             raise RequestException(error_msg)
 
         root = data.get("data")
@@ -1215,16 +1209,16 @@ class Me:
 
         errors = data.get("errors")
         if isinstance(errors, list) and errors:
-            message = errors[0].get("message", "Unknown error") if isinstance(errors[0], dict) else "Unknown error"
+            message = errors[0].get("message", _UNKNOWN_ERROR) if isinstance(errors[0], dict) else _UNKNOWN_ERROR
             raise RequestException(message)
 
         raw_data = data.get("data")
         if not isinstance(raw_data, dict):
-            raise RequestException("Missing 'data' in response")
+            raise RequestException(_MISSING_RESPONSE_DATA)
 
         payload = raw_data.get("me")
         if not payload:
-            raise RequestException("Unexpected response")
+            raise RequestException(_UNEXPECTED_RESPONSE)
 
         raw_user_smart_hvac = raw_data.get("userSmartHvac")
         if raw_user_smart_hvac is not None and not isinstance(raw_user_smart_hvac, dict):
@@ -1683,15 +1677,12 @@ class MeterReadingExportPeriod:
     def from_dict(data: dict[str, object]) -> MeterReadingExportPeriod:
         return MeterReadingExportPeriod(
             EAN=_as_str(data.get("EAN")) or "",
-            # user=data.get("user"),
             cluster=_as_str(data.get("cluster")) or "",
-            # createdAt=data.get("createdAt"),
             from_date=_as_str(data.get("from")) or "",
             till_date=_as_str(data.get("till")) or "",
             period=_as_str(data.get("period")) or "",
             segment=_as_str(data.get("segment")) or "",
             type=_as_str(data.get("type")) or "",
-            # updatedAt=data.get("updatedAt"),
         )
 
 
@@ -2027,10 +2018,7 @@ class User:
     createdAt: datetime | None
     updatedAt: datetime | None
     email: str
-    # firstName: Optional[str]
-    # lastName: Optional[str]
     countryCode: str
-    # segments: list[str]
     lastLogin: datetime | None
     reference: int
     connectionsStatus: str
@@ -2066,7 +2054,7 @@ class User:
 
         payload = data.get("data", {}).get("me")
         if payload is None:
-            raise RequestException("Unexpected response")
+            raise RequestException(_UNEXPECTED_RESPONSE)
 
         last_login = _parse_iso_datetime(payload.get("lastLogin"), "lastLogin")
         created_at = _parse_iso_datetime(payload.get("createdAt"), "createdAt")
@@ -2080,22 +2068,12 @@ class User:
             PaymentAuthorizations=payload.get("PaymentAuthorizations"),
             activePaymentAuthorization=payload.get("activePaymentAuthorization"),
             countryCode=payload.get("countryCode"),
-            # segments=first_site.get("segments", []),
-            # lastLogin=datetime.fromisoformat(payload.get("lastLogin")),
             lastLogin=last_login,
             createdAt=created_at,
             updatedAt=updated_at,
             email=payload.get("email"),
             reference=payload.get("reference"),
             connectionsStatus=payload.get("connectionsStatus"),
-            # firstMeterReadingDate=payload.get("deliverySites")[
-            #     0].get("firstMeterReadingDate"),
-            # lastMeterReadingDate=payload.get("deliverySites")[
-            #     0].get("lastMeterReadingDate"),
-            # deliveryStartDate=first_site.get("deliveryStartDate"),
-            # deliveryEndDate=first_site.get("deliveryEndDate"),
-            # firstMeterReadingDate=first_site.get("firstMeterReadingDate"),
-            # lastMeterReadingDate=first_site.get("lastMeterReadingDate"),
             meterReadingExportPeriods=payload.get("meterReadingExportPeriods", {}),
             advancedPaymentAmount=payload.get("advancedPaymentAmount"),
             hasInviteLink=payload.get("hasInviteLink", False),
@@ -2107,8 +2085,6 @@ class User:
             customerSupportEmail=payload.get("customerSupportEmail"),
             UserSettings=payload.get("UserSettings", {}),
             PushNotificationPriceAlerts=payload.get("PushNotificationPriceAlerts", []),
-            # propositionType=payload.get("deliverySites")[
-            #     0].get("propositionType"),
             smartCharging=payload.get("smartCharging", {}),
             smartTrading=payload.get("smartTrading", {}),
             smartHvac=SmartHvac.from_dict(payload.get("smartHvac")),
@@ -2574,7 +2550,7 @@ class MonthSummary:
 
         errors = data.get("errors")
         if isinstance(errors, list) and errors and isinstance(errors[0], dict):
-            raise RequestException(errors[0].get("message", "Unknown error"))
+            raise RequestException(errors[0].get("message", _UNKNOWN_ERROR))
 
         root = data.get("data")
         if not isinstance(root, Mapping):
@@ -2787,7 +2763,6 @@ class Price:
     def __init__(self, data: dict, energy_type: str | None = None) -> None:
         """Parse the response from the prices query."""
         self.energy_type = energy_type
-        # self.energy_type = data.get("energy_type", None)
 
         date_from_str = data.get("from", "")
         date_till_str = data.get("till", "")
@@ -3655,14 +3630,6 @@ class PriceData:
         market_price_markup_avg = round(mean(price.sourcing_markup_price for price in upcoming_prices), DEFAULT_ROUND)
         market_price_avg = round(mean(price.market_price for price in upcoming_prices), DEFAULT_ROUND)
 
-        """
-        PriceDataAvg = namedtuple('PriceDataAvg', [
-            'values', 'total', 'market_price_with_tax_and_markup',
-            'market_markup_price', 'market_price_with_tax',
-            'market_price_tax', 'market_price'
-        ])
-        """
-
         return PriceDataAvg(
             values=upcoming_prices,
             total=avg,
@@ -3677,10 +3644,6 @@ class PriceData:
     def tomorrow_avg(self) -> PriceDataAvg | None:
         """Get the average of tomorrow's prices."""
 
-        # tomorrow_prices = [
-        #     price for price in self.price_data
-        #     if tomorrow_start <= price.date_from < tomorrow_end
-        # ]
         tomorrow_prices = self.get_prices_for_time_period(TimePeriod.TOMORROW)
 
         if not tomorrow_prices:
@@ -3696,14 +3659,6 @@ class PriceData:
         market_price_tax_avg = round(mean(price.market_price_tax for price in tomorrow_prices), DEFAULT_ROUND)
         market_markup_price_avg = round(mean(price.sourcing_markup_price for price in tomorrow_prices), DEFAULT_ROUND)
         market_price_avg = round(mean(price.market_price for price in tomorrow_prices), DEFAULT_ROUND)
-
-        """
-        PriceDataAvg = namedtuple('PriceDataAvg', [
-            'values', 'total', 'market_price_with_tax_and_markup',
-            'market_markup_price', 'market_price_with_tax',
-            'market_price_tax', 'market_price'
-        ])
-        """
 
         return PriceDataAvg(
             values=tomorrow_prices,
@@ -3721,8 +3676,6 @@ class PriceData:
         current_hour_utc = datetime.now(UTC).hour
         if not self.price_data or current_hour_utc > 21 or current_hour_utc < FETCH_TOMORROW_HOUR_UTC:
             return None
-        # if -1 < datetime.now(timezone.utc).hour < 15:
-        #    return None
 
         today_prices = []
         tomorrow_prices = []
@@ -3992,7 +3945,7 @@ class MarketPrices:
             if isinstance(message, str) and message.startswith(_ERROR_NO_MARKET_PRICES):
                 raise NoMarketPricesAvailableException(message)
 
-            raise RequestException(str(message) if message else "Unknown error")
+            raise RequestException(str(message) if message else _UNKNOWN_ERROR)
 
         # --- Root validation ---
         root = data.get("data")
@@ -4039,7 +3992,7 @@ class MarketPrices:
         _LOGGER.debug("%s Market Prices data: %s", energy_country, data)
 
         if data.get("errors"):
-            error = cls._extract_error(data, "Unknown API error") or "Unknown API error"
+            error = cls._extract_error(data, _UNKNOWN_API_ERROR) or _UNKNOWN_API_ERROR
 
             if error.startswith(_ERROR_NO_MARKET_PRICES):
                 raise NoMarketPricesAvailableException(error)
@@ -4085,12 +4038,12 @@ class MarketPrices:
             raise RequestException(error)
 
         if data.get("errors"):
-            raise RequestException(cls._extract_error(data, "Unknown API error"))
+            raise RequestException(cls._extract_error(data, _UNKNOWN_API_ERROR))
 
         # Extract the payload from the data
         root = data.get("data")
         if not isinstance(root, dict):
-            raise RequestException("Missing 'data' in response")
+            raise RequestException(_MISSING_RESPONSE_DATA)
 
         # Get customer market prices from the payload
         customer_market_prices = root.get("customerMarketPrices")
@@ -4158,7 +4111,7 @@ class SmartBatteries:
 
         payload = data.get("smartBatteries")
         if not payload:
-            raise RequestException("Unexpected response")
+            raise RequestException(_UNEXPECTED_RESPONSE)
         if not isinstance(payload, list):
             raise RequestException("Expected 'smartBatteries' to be a list.")
 
@@ -4774,7 +4727,7 @@ class SmartBatterySessions:
 
         payload = data.get("data")
         if not payload:
-            raise RequestException("Unexpected response")
+            raise RequestException(_UNEXPECTED_RESPONSE)
 
         if not isinstance(payload, Mapping):
             raise RequestException("Missing 'data' in SmartBatterySessions response")
@@ -4822,9 +4775,6 @@ class SmartBatterySessions:
 
     def __getitem__(self, index: int) -> SmartBatterySession:
         return self.sessions[index]
-
-    # def __str__(self) -> str:
-    #     return f"SmartBatterySessions({self.device_id}, {len(self.sessions)} sessions, total_result={self.total_trading_result})"
 
 
 @dataclass
@@ -4879,7 +4829,6 @@ class SmartBatteryDetails:
         )
 
         summary_data = data.get("smartBatterySummary", {})
-        # last_update = datetime.fromisoformat(summary_data["lastUpdate"].replace("Z", "+00:00"))
 
         smart_battery_summary = SmartBatterySummary.from_dict(summary_data)
 
@@ -5230,14 +5179,16 @@ class SmartPvSystemPanelGroup(DictLikeMixin):
     @classmethod
     def from_dict(cls, data: dict[str, object]) -> SmartPvSystemPanelGroup:
         installation_date_raw = data.get("installationDate")
+        annual_kwh = _safe_float(data.get("annualKwh"))
+        panel_count = _safe_float(data.get("panelCount"))
         return cls(
             id=str(data.get("id", "")),
             position=_as_int(data.get("position")),
             azimuth=_as_int(data.get("azimuth")),
             tilt=_as_int(data.get("tilt")),
             capacity_kwp=_safe_float(data.get("capacityKwp")),
-            annual_kwh=int(sf) if (sf := _safe_float(data.get("annualKwh"))) is not None else None,
-            panel_count=int(sf) if (sf := _safe_float(data.get("panelCount"))) is not None else None,
+            annual_kwh=int(annual_kwh) if annual_kwh is not None else None,
+            panel_count=int(panel_count) if panel_count is not None else None,
             installation_date=(
                 _parse_datetime(installation_date_raw) if isinstance(installation_date_raw, str) else None
             ),

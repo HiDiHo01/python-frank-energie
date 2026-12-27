@@ -416,6 +416,7 @@ def test_month_summary_legacy_parser_is_removed() -> None:
         ("|2026-11", None),
         ("synthetic site|2026-11", None),
         ("synthetic-site|２０２６-１１", None),
+        ("synthetic-site\u00a0|2026-11", None),
     ],
 )
 def test_month_summary_period_is_strictly_validated(source_id: str, expected_period: str | None) -> None:
