@@ -432,12 +432,14 @@ InvoicePeriodSummary = TypedDict(
 )
 
 
+_INVOICE_START_DATE: Final = "Start date"
+_INVOICE_PERIOD_DESCRIPTION: Final = "Period description"
 _INVOICE_TOTAL_AMOUNT: Final = "Total amount"
 
 
 def _invoice_period_summary(start: datetime | None, period: str | None, total: float) -> InvoicePeriodSummary:
     """Create the existing invoice summary mapping with exactly its public keys."""
-    return {"Start date": start, "Period description": period, "Total amount": total}
+    return {_INVOICE_START_DATE: start, _INVOICE_PERIOD_DESCRIPTION: period, _INVOICE_TOTAL_AMOUNT: total}
 
 
 @dataclass
@@ -604,8 +606,8 @@ class Invoices:
             year = invoice.StartDate.year
             entry = all_invoices_dict[year]
 
-            entry["Start date"] = invoice.StartDate
-            entry["Period description"] = f"Total for {year}"
+            entry[_INVOICE_START_DATE] = invoice.StartDate
+            entry[_INVOICE_PERIOD_DESCRIPTION] = f"Total for {year}"
             entry[_INVOICE_TOTAL_AMOUNT] += invoice.TotalAmount
 
         return dict(all_invoices_dict)
