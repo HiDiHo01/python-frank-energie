@@ -108,6 +108,7 @@ from .models import (
     User,
     UserSites,
     UserSmartFeedInStatus,
+    UserSmartTradingStatus,
 )
 from .types import PriceResolution
 from .weighted_average_prices import WeightedAveragePrices
@@ -3745,6 +3746,29 @@ class FrankEnergie:
         query = self._site_query(self._USER_SMART_FEED_IN, site_reference)
         response = await self._query(query)
         return UserSmartFeedInStatus.from_dict(response)
+
+    async def user_smart_trading(self, *, site_reference: str) -> UserSmartTradingStatus | None:
+        """Read one site's Smart Trading enrollment, returning None only for an explicit null root."""
+        if not self.is_authenticated:
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
+        _validate_site_reference(site_reference)
+        query = FrankEnergieQuery(
+            """
+            query UserSmartTrading($siteReference: String!) {
+                userSmartTrading(siteReference: $siteReference) {
+                    hasAcceptedTerms
+                    isActivated
+                    isAppOnboardingAvailable
+                    isAvailableInCountry
+                    isAvailableOnSite
+                    userCreatedAt
+                }
+            }
+            """,
+            "UserSmartTrading",
+            {"siteReference": site_reference},
+        )
+        return UserSmartTradingStatus.from_dict(await self._query(query))
 
     ENODE_VEHICLES_QUERY = """
         query EnodeVehicles {

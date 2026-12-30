@@ -1,4 +1,4 @@
-"""Offline checks for site-bound inventories and enrollments from issue #332."""
+"""Offline checks for site-bound inventories and enrollments."""
 
 from __future__ import annotations
 
@@ -13,13 +13,14 @@ from urllib.parse import urlsplit
 import aiohttp
 import pytest
 
-from python_frank_energie import FrankEnergie
+from python_frank_energie import FrankEnergie, RateLimitException, UserSmartTradingStatus
 from python_frank_energie.exceptions import (
     AuthRequiredException,
     FrankEnergieException,
     NetworkError,
     RequestException,
     SmartFeedInNotEnabledException,
+    SmartTradingNotEnabledException,
 )
 from python_frank_energie.models import UserSmartFeedInStatus
 
@@ -32,8 +33,9 @@ _READS = {
     "enode_chargers": ("enodeChargers", "chargers"),
     "user_smart_charging": ("userSmartCharging", None),
     "user_smart_feed_in": ("userSmartFeedIn", None),
+    "user_smart_trading": ("userSmartTrading", None),
 }
-_OPTIONAL = tuple(name for name in _READS if name != "enode_chargers")
+_OPTIONAL = tuple(name for name in _READS if name not in {"enode_chargers", "user_smart_trading"})
 
 
 async def _read(client: FrankEnergie, method: str, site: Any) -> Any:
@@ -194,6 +196,146 @@ async def test_private_provider_errors_do_not_leak(
         assert isinstance(cause, RequestException)
     assert marker not in caplog.text + str(raised.value) + str(cause)
     assert site not in caplog.text
+    aresponses.assert_plan_strictly_followed()
+
+
+_TRADING_FLAGS = (
+    "hasAcceptedTerms",
+    "isActivated",
+    "isAppOnboardingAvailable",
+    "isAvailableInCountry",
+    "isAvailableOnSite",
+)
+
+
+def _trading_status(**overrides: object) -> dict[str, object]:
+    """Build a synthetic inactive status without assuming any provider defaults."""
+    return {**dict.fromkeys(_TRADING_FLAGS, False), "userCreatedAt": None, **overrides}
+
+
+async def test_trading_requires_a_site_even_for_none() -> None:
+    """Reject a null reference before sending a request."""
+    client = FrankEnergie(auth_token="synthetic-token")
+    with (
+        patch.object(client, "_query") as send,
+        pytest.raises(ValueError, match="site_reference"),
+    ):
+        await _read(client, "user_smart_trading", None)
+    send.assert_not_awaited()
+
+
+async def test_trading_document_and_inactive_status() -> None:
+    """Match the Android request and preserve an inactive, site-unavailable status."""
+    client = FrankEnergie(auth_token="synthetic-token")
+    record = _trading_status(isAvailableInCountry=True, isAppOnboardingAvailable=True)
+    response = {"data": {"userSmartTrading": record}, "errors": []}
+    with patch.object(client, "_query", return_value=response) as send:
+        status = await client.user_smart_trading(site_reference="site-a")
+    send.assert_awaited_once()
+    query = send.await_args.args[0]
+    assert " ".join(query.query.split()) == (
+        "query UserSmartTrading($siteReference: String!) { userSmartTrading(siteReference: $siteReference) { "
+        "hasAcceptedTerms isActivated isAppOnboardingAvailable isAvailableInCountry isAvailableOnSite userCreatedAt } }"
+    )
+    assert isinstance(status, UserSmartTradingStatus)
+    assert status.is_activated is False
+    assert status.is_available_on_site is False
+    assert status.is_available_in_country is True
+    assert status.is_app_onboarding_available is True
+    assert status.has_accepted_terms is False
+    assert status.user_created_at is None
+
+
+@pytest.mark.parametrize("enabled", _TRADING_FLAGS)
+def test_trading_flags_are_independent(enabled: str) -> None:
+    """Map each wire field independently even when the creation time is null."""
+    record = _trading_status(**{enabled: True})
+    status = UserSmartTradingStatus.from_dict({"data": {"userSmartTrading": record}})
+    assert status is not None
+    assert {key: status[key] for key in record} == record
+
+
+@pytest.mark.parametrize("key", [*_TRADING_FLAGS, "userCreatedAt"])
+def test_trading_requires_all_selected_fields(key: str) -> None:
+    """Distinguish a missing field from a nullable timestamp."""
+    record = _trading_status()
+    del record[key]
+    with pytest.raises(RequestException):
+        UserSmartTradingStatus.from_dict({"data": {"userSmartTrading": record}})
+
+
+@pytest.mark.parametrize("key", _TRADING_FLAGS)
+@pytest.mark.parametrize("value", [None, 0, "false"])
+def test_trading_rejects_non_boolean_flags(key: str, value: object) -> None:
+    """Reject a malformed flag instead of reporting inactive trading."""
+    record = _trading_status(**{key: value})
+    with pytest.raises(RequestException, match=key):
+        UserSmartTradingStatus.from_dict({"data": {"userSmartTrading": record}})
+
+
+@pytest.mark.parametrize("created", ["2025-03-01T00:00:00Z", "2025-03-01T01:00:00+01:00"])
+def test_trading_timestamp_preserves_the_instant(created: str) -> None:
+    """Normalize explicit offsets to UTC."""
+    record = _trading_status(userCreatedAt=created, isActivated=True)
+    status = UserSmartTradingStatus.from_dict({"data": {"userSmartTrading": record}})
+    assert status is not None
+    assert status.user_created_at == datetime(2025, 3, 1, tzinfo=UTC)
+    assert status.user_created_at.tzinfo is UTC
+
+
+@pytest.mark.parametrize("value", [False, "", "private-marker", "2025-03-01T00:00:00", "0001-01-01T00:00:00+01:00"])
+def test_invalid_trading_timestamp_is_private(value: object) -> None:
+    """Reject invalid or ambiguous instants without disclosing raw values."""
+    record = _trading_status(userCreatedAt=value)
+    with pytest.raises(RequestException, match="userCreatedAt") as raised:
+        UserSmartTradingStatus.from_dict({"data": {"userSmartTrading": record}})
+    assert "private-marker" not in str(raised.value)
+    assert raised.value.__cause__ is None
+
+
+@pytest.mark.parametrize(
+    "response",
+    [
+        {"data": None},
+        {"data": {"userSmartTrading": []}},
+        {"data": {"userSmartTrading": None}, "errors": None},
+        {"data": {"userSmartTrading": _trading_status()}, "errors": [{"message": "private-marker"}]},
+    ],
+)
+def test_failed_trading_read_never_yields_status(response: dict[str, object]) -> None:
+    """Reject malformed or partial results even when flags look usable."""
+    with pytest.raises(RequestException) as raised:
+        UserSmartTradingStatus.from_dict(response)
+    assert "private-marker" not in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    ("message", "error"),
+    [
+        ("user-error:smart-trading-not-enabled", SmartTradingNotEnabledException),
+        ("Too Many Requests", RateLimitException),
+    ],
+)
+async def test_trading_preserves_typed_errors(
+    message: str, error: type[FrankEnergieException], aresponses: ResponsesMockServer
+) -> None:
+    """Keep typed failures distinct from a successful null root."""
+    response = {"data": {"userSmartTrading": None}, "errors": [{"message": message}]}
+    aresponses.add(
+        urlsplit(FrankEnergie.DATA_URL).netloc,
+        "/",
+        "POST",
+        aresponses.Response(
+            text=json.dumps(response), headers={"Content-Type": "application/json", "Retry-After": "30"}
+        ),
+    )
+    async with aiohttp.ClientSession() as session:
+        client = FrankEnergie(session, auth_token="synthetic-token")
+        with pytest.raises(error) as raised:
+            await client.user_smart_trading(site_reference="site-a")
+    if isinstance(raised.value, RateLimitException):
+        assert raised.value.operation_name == "UserSmartTrading"
+        assert raised.value.retry_after == 30
     aresponses.assert_plan_strictly_followed()
 
 
@@ -379,7 +521,9 @@ async def test_default_usage_classifies_errors_before_accepting_partial_data(
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("method", ["weighted_average_prices_for_year", "smart_pv_systems", "period_usage_and_costs"])
+@pytest.mark.parametrize(
+    "method", ["weighted_average_prices_for_year", "smart_pv_systems", "period_usage_and_costs", "user_smart_trading"]
+)
 async def test_invalid_utf8_gets_a_private_request_error(
     method: str, aresponses: ResponsesMockServer, caplog: pytest.LogCaptureFixture
 ) -> None:
