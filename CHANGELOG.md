@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- Read Smart Trading enrollment for one site with `user_smart_trading(site_reference=...)`. The new `UserSmartTradingStatus` keeps activation, terms, onboarding and both availability flags separate, even when the creation timestamp is null (#359).
+
 ## 2026.12.27 - 2026-12-27
 
 ### Added

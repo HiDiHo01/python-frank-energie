@@ -1,5 +1,39 @@
 # Additional read-only GraphQL operations
 
+## Smart Trading enrollment
+
+Use an authenticated client and pass the reference of the selected delivery site.
+The SDK sends one `UserSmartTrading` query and never retries it at account level.
+This read does not accept terms, activate trading or change battery settings.
+
+```python
+from python_frank_energie import FrankEnergie
+
+
+async def trading_active(client: FrankEnergie, site_reference: str) -> bool | None:
+    """Keep an absent status distinct from an inactive enrollment."""
+    status = await client.user_smart_trading(site_reference=site_reference)
+    return None if status is None else status.is_activated
+```
+
+Only a successful `userSmartTrading: null` returns `None`. A complete object
+returns `UserSmartTradingStatus`, including when `is_activated` is false.
+Read `has_accepted_terms`, `is_app_onboarding_available`,
+`is_available_in_country` and `is_available_on_site` independently.
+These flags do not describe the current activity of a battery.
+
+The SDK requires five booleans and a `userCreatedAt` key. A null value leaves
+`user_created_at` as `None` and preserves all flags. A populated timestamp must
+include a timezone offset or `Z` and is converted to UTC. Missing fields,
+malformed values and unclassified GraphQL errors raise `RequestException`.
+Recognized failures such as `SmartTradingNotEnabledException` propagate.
+
+The request matches Frank Energie Android 4.38.0 (318), inspected on
+2026-12-30. Response types, nullability and timestamp format have only been
+tested with synthetic data. Live provider verification is pending.
+
+## Historical queries
+
 The following five selections were previously stored as commented GraphQL
 examples in `python_frank_energie/frank_energie.py`. They now have typed
 asynchronous methods on `FrankEnergie`. All use the existing authenticated

@@ -161,6 +161,7 @@ All operations in this table are async. Most result models come from `models.py`
 | Smart Feed-In | `smart_feed_in_sessions(device_id, start_date, end_date)` | `SmartFeedInPeriod \| None` |
 | Smart Feed-In | `smart_feed_in_session_details(device_id, selected_date)` | `SmartFeedInDay \| None` |
 | Smart feed-in | `user_smart_feed_in(*, site_reference=None)` | `UserSmartFeedInStatus \| None` |
+| Smart Trading | `user_smart_trading(*, site_reference)` | `UserSmartTradingStatus \| None` |
 | Smart charging | `user_smart_charging(*, site_reference=None)` | `dict[str, object] \| None` |
 | App metadata | `app_version()`, `app_notice()` | `dict[str, object] \| None` |
 | Rewards | `user_rewards_data()` | `dict[str, dict[str, object] \| None]` |
@@ -341,6 +342,11 @@ Public operations apply their own validation, response parsing, and failure beha
   `user_id: str | None` in the same constructor positions. Only an
   explicit null root on a successful read yields `None`. Consumers
   should read `is_activated` independently of the two metadata fields.
+- [Smart Trading enrollment](extra-read-only-queries.md#smart-trading-enrollment)
+  requires a nonblank site reference. The package exports `UserSmartTradingStatus`
+  from `models.py`. A null creation time preserves all five flags. Only an
+  explicit null root on a successful read yields `None`. The client does
+  not update its legacy `is_smart_trading` attribute or infer battery activity.
 - Enode, Smart Battery, and Smart HVAC **inventory** methods distinguish a
   successful empty inventory from an invalid or failed response. They
   preserve typed request failures. Smart HVAC detail, summary, and feature

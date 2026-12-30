@@ -53,6 +53,7 @@ from .domain import (
     SmartPvSteeringStatus,
 )
 from .exceptions import AuthException, NoMarketPricesAvailableException, RequestException
+from .extra_queries import optional_record
 
 try:
     from .time_periods import TimePeriod
@@ -5394,6 +5395,57 @@ class UserSmartFeedInStatus(DictLikeMixin):
             is_available_in_country=cls._flag(payload, "isAvailableInCountry"),
             user_created_at=cls._created_at(payload["userCreatedAt"]),
             user_id=user_id,
+        )
+
+
+@dataclass
+class UserSmartTradingStatus(DictLikeMixin):
+    """Keep Smart Trading enrollment and eligibility independent of battery activity."""
+
+    has_accepted_terms: bool
+    is_activated: bool
+    is_app_onboarding_available: bool
+    is_available_in_country: bool
+    is_available_on_site: bool
+    user_created_at: datetime | None
+
+    @staticmethod
+    def _flag(payload: Mapping[str, object], key: str) -> bool:
+        """Require a boolean without coercing or exposing the provider value."""
+        value = payload.get(key)
+        if not isinstance(value, bool):
+            raise RequestException(f"Missing or invalid {key} in UserSmartTrading.")
+        return value
+
+    @staticmethod
+    def _created_at(value: object) -> datetime | None:
+        """Convert an explicit ISO timestamp to UTC without guessing the site's timezone."""
+        if value is None:
+            return None
+        message = "Invalid userCreatedAt in UserSmartTrading: expected a timestamp with an offset or null."
+        if not isinstance(value, str):
+            raise RequestException(message)
+        try:
+            parsed = datetime.fromisoformat(value)
+            if parsed.utcoffset() is None:
+                raise RequestException(message)
+            return parsed.astimezone(UTC)
+        except (ValueError, OverflowError):
+            raise RequestException(message) from None
+
+    @classmethod
+    def from_dict(cls, data: dict[str, object]) -> UserSmartTradingStatus | None:
+        """Require all five flags and a present, nullable creation timestamp."""
+        payload = optional_record(data, "userSmartTrading", frozenset({"userCreatedAt"}))
+        if payload is None:
+            return None
+        return cls(
+            has_accepted_terms=cls._flag(payload, "hasAcceptedTerms"),
+            is_activated=cls._flag(payload, "isActivated"),
+            is_app_onboarding_available=cls._flag(payload, "isAppOnboardingAvailable"),
+            is_available_in_country=cls._flag(payload, "isAvailableInCountry"),
+            is_available_on_site=cls._flag(payload, "isAvailableOnSite"),
+            user_created_at=cls._created_at(payload["userCreatedAt"]),
         )
 
 
