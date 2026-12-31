@@ -4,6 +4,11 @@
 from importlib.metadata import PackageNotFoundError, version
 
 from .authentication import Authentication
+from .battery_connections import (
+    SmartBatteryConnectionUrls,
+    SmartBatteryConnectRequest,
+    SmartBatteryConnectRequestDevice,
+)
 from .battery_session_details import (
     SmartBatteryCongestionCompensation,
     SmartBatteryEnhancedSessions,
@@ -76,6 +81,9 @@ __all__ = [
     "SmartBatterySessionDetails",
     "SmartBatterySessionInterval",
     "SmartBatterySupportedBrand",
+    "SmartBatteryConnectionUrls",
+    "SmartBatteryConnectRequest",
+    "SmartBatteryConnectRequestDevice",
     "SmartHvac",
     "SmartHvacConnectRequest",
     "SmartHvacDevice",

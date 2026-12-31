@@ -391,6 +391,14 @@ zensical serve
   field types, nullability and enumerated values as unverified until provider
   evidence is available. Redact transport errors before parsing.
 
+- A GraphQL query named `StartConnecting` may create server-side state. Keep
+  it separate from discovery and polling; do not follow transport redirects or
+  retry after an uncertain submission. Verify one outbound POST on success,
+  timeout, auth failure and redirect. Redact error messages and stored diagnostic
+  variables; suppress representations of sensitive returned URLs and identifiers.
+  A session-scoped document without an echoed session ID verifies request binding,
+  not provider-side account ownership. Document that distinction.
+
 ## Address pull request feedback
 
 1. Record the current PR head and base. Fetch all pages of inline review threads and check their resolved state, including outdated threads. Before assessing or resolving each unresolved thread, fetch every page of its comments, including replies on outdated threads. Read actionable findings in the conversation and review summaries.
