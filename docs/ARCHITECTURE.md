@@ -400,8 +400,10 @@ values without assuming percentages or battery capacity. Provider/product
 coverage and measurement/settlement semantics beyond this observation remain
 unverified.
 
-The new independent, opt-in methods retain the existing default
-`smart_battery_sessions()` selection, arguments and model unchanged:
+The new independent, opt-in methods leave the default
+`smart_battery_sessions()` arguments and model unchanged. The default selection
+omits `periodFrankSlim`, which the provider now rejects, so the model's
+`period_frank_slim` is `None`; use `period_breakdown_frank_slim` instead:
 
 ```python
 from datetime import date

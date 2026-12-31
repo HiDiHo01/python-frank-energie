@@ -347,13 +347,19 @@ async def test_exact_enhanced_period_http_selection_and_legacy_default() -> None
         "periodResult periodSavings periodStartDate sessions { cumulativeResult date result status } } }"
     )
 
-    legacy_client, legacy_http, _ = mock_client({"data": {PERIOD_ROOT: {"deviceId": DEVICE, "sessions": []}}})
+    legacy_client, legacy_http, _ = mock_client(
+        {"data": {PERIOD_ROOT: {"deviceId": DEVICE, "periodBreakdownFrankSlim": 0.1, "sessions": []}}}
+    )
     legacy = await legacy_client.smart_battery_sessions(DEVICE, START, END)
     assert isinstance(legacy, SmartBatterySessions)
     assert "period_charged_volume" not in asdict(legacy)
+    assert legacy.period_frank_slim is None
+    assert legacy.period_breakdown_frank_slim == 0.1
     legacy_http.post.assert_called_once()
     old_query = legacy_http.post.call_args.kwargs["json"]["query"]
     assert "periodTradeIndex" in old_query
+    assert "periodFrankSlim" not in old_query  # the provider rejects the whole query
+    assert "periodBreakdownFrankSlim" in old_query
     assert "periodChargedVolume" not in old_query
     assert "periodBreakdownCongestionCompensation" not in old_query
 
