@@ -494,6 +494,11 @@ zensical serve
 
 ## Preserve typed provider errors across public API wrappers
 
+- When retiring a rejected GraphQL field, test the actual narrowed HTTP selection
+  together with a response that omits the retired field. Assert that the legacy
+  attribute remains available as `None` and that the independently selected
+  replacement retains zero, signed values and null. Preserve historical parser
+  fixtures and document the migration instead of fabricating an alias.
 - Distinguish confirmed resource absence from throttling. In `smart_battery_sessions()`, only `SmartBatteryNotFoundException` may produce a not-found `None`; `RateLimitException` must propagate unchanged so downstream consumers retain `operation_name` and `retry_after`.
 - The async GraphQL request also performs implicit token renewal when authentication has expired. Test both session-query throttling (GraphQL and HTTP 429) and renewal throttling (with preserved authentication and no subsequent sessions request) at the public method boundary.
 - Compare case-sensitive keys selected in the outgoing GraphQL document with model parser keys. For Smart Battery sessions, canonical `fairUsePolicyVerified` must take precedence even when explicitly false or null. Read the legacy spelling only if the canonical key is absent; preserve explicit booleans separately from unknown and never coerce strings or numbers. Cover both wire spellings, conflicts, malformed values and the actual snapshot used by pytest.

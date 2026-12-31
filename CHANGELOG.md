@@ -10,7 +10,7 @@
 
 ### Fixed
 
-- `smart_battery_sessions()` no longer requests `periodFrankSlim`. Frank Energie now rejects that field, which made the whole query fail and return `None`. `period_frank_slim` is kept but is now `None`; read `period_breakdown_frank_slim` instead.
+- `smart_battery_sessions()` no longer requests `periodFrankSlim`. Frank Energie now rejects that field, which made the whole query fail and return `None`. `period_frank_slim` remains available but is `None` when the response omits that field; read `period_breakdown_frank_slim` instead.
 
 ## 2026.12.27 - 2026-12-27
 

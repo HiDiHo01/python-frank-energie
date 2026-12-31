@@ -327,8 +327,9 @@ def test_dst_days_preserve_provider_intervals(day: date, count: int) -> None:
     assert result.intervals[-1].interval_end == end
 
 
-async def test_exact_enhanced_period_http_selection_and_legacy_default() -> None:
-    """Keep the original default document and issue only one explicit enhanced query."""
+@pytest.mark.parametrize("breakdown", [2.5, 0.0, -0.75, None])
+async def test_exact_enhanced_period_http_selection_and_legacy_default(breakdown: float | None) -> None:
+    """Preserve the enhanced selection and parse the supported legacy breakdown field."""
     client, session, _ = mock_client({"data": {PERIOD_ROOT: period_payload()}})
     result = await client.smart_battery_sessions_enhanced(DEVICE, START, END)
     assert isinstance(result, SmartBatteryEnhancedSessions)
@@ -347,9 +348,12 @@ async def test_exact_enhanced_period_http_selection_and_legacy_default() -> None
         "periodResult periodSavings periodStartDate sessions { cumulativeResult date result status } } }"
     )
 
-    legacy_client, legacy_http, _ = mock_client({"data": {PERIOD_ROOT: {"deviceId": DEVICE, "sessions": []}}})
+    legacy_payload = {"deviceId": DEVICE, "sessions": [], "periodBreakdownFrankSlim": breakdown}
+    legacy_client, legacy_http, _ = mock_client({"data": {PERIOD_ROOT: legacy_payload}})
     legacy = await legacy_client.smart_battery_sessions(DEVICE, START, END)
     assert isinstance(legacy, SmartBatterySessions)
+    assert legacy.period_frank_slim is None
+    assert legacy.period_breakdown_frank_slim == breakdown
     assert "period_charged_volume" not in asdict(legacy)
     legacy_http.post.assert_called_once()
     old_query = legacy_http.post.call_args.kwargs["json"]["query"]

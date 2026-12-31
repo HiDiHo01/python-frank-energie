@@ -397,8 +397,16 @@ values without assuming percentages or battery capacity. Provider/product
 coverage and measurement/settlement semantics beyond this observation remain
 unverified.
 
-The new independent, opt-in methods retain the existing default
-`smart_battery_sessions()` selection, arguments and model unchanged:
+The independent, opt-in enhanced methods do not change the default method's
+arguments or return model. The default `smart_battery_sessions()` selection
+no longer requests `periodFrankSlim`: on 31 December 2026 a contributor
+reported that this field caused the entire query to be rejected in an
+authorized single-account check (PR #365). The Android selection uses
+`periodBreakdownFrankSlim`, which remains requested and is parsed separately.
+For new responses omitting `periodFrankSlim`, `period_frank_slim` is `None`;
+use `period_breakdown_frank_slim` instead. Historical responses that include
+the old field remain parseable; the SDK does not copy the breakdown into it.
+The enhanced selection is unchanged:
 
 ```python
 from datetime import date
