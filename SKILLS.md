@@ -384,6 +384,13 @@ zensical serve
   and two monthly import and feed-in items in another. Populated gas and
   nullable prices remain unverified.
 
+- For a variable-free catalogue request (such as SmartBatterySupportedBrands),
+  keep it independent of connected-device inventory and connection operations.
+  Preserve record order and independently advertised options, even when brand
+  names repeat. Use strict synthetic shape tests and mark authentication,
+  field types, nullability and enumerated values as unverified until provider
+  evidence is available. Redact transport errors before parsing.
+
 ## Address pull request feedback
 
 1. Record the current PR head and base. Fetch all pages of inline review threads and check their resolved state, including outdated threads. Before assessing or resolving each unresolved thread, fetch every page of its comments, including replies on outdated threads. Read actionable findings in the conversation and review summaries.

@@ -32,7 +32,14 @@ SMART_HVAC_QUERY_OPERATIONS = frozenset(
     {"UserSmartHvac", "SmartHvacs", "SmartHvac", "SmartHvacSummary", "SmartHvacGetConnectRequests"}
 )
 EXTRA_READ_QUERY_OPERATIONS = frozenset(
-    {"UserSmartCharging", "AppVersion", "UserRewardsData", "TreeCertificates", "AppNotice"}
+    {
+        "UserSmartCharging",
+        "AppVersion",
+        "UserRewardsData",
+        "TreeCertificates",
+        "AppNotice",
+        "SmartBatterySupportedBrands",
+    }
 )
 SITE_READ_OPERATIONS = frozenset(
     {"PeriodUsageAndCosts", "SmartBatteries", "SmartPvSystems", "EnodeChargers", "UserSmartFeedIn", "UserSmartTrading"}
@@ -241,7 +248,7 @@ def raise_query_key_error(error: KeyError, operation_name: str) -> Never:
         _LOGGER.error("Invalid Smart HVAC API response during [%s]", operation_name)
         raise NetworkError("Invalid Smart HVAC API response") from None
     if operation_name in (
-        {"WeightedAveragePrices", "RenewToken", "MonthInsights", "UserSmartTrading"}
+        {"WeightedAveragePrices", "RenewToken", "MonthInsights", "UserSmartTrading", "SmartBatterySupportedBrands"}
         | BATTERY_SESSION_QUERY_OPERATIONS
         | FEED_IN_SESSION_QUERY_OPERATIONS
     ):

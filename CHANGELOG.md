@@ -4,6 +4,8 @@
 
 ### Added
 
+- Read advertised Smart Battery brands, connection modes and providers with `smart_battery_supported_brands()`; keep multiple options for each brand and distinguish a successful empty catalogue from null or a failed read (#361).
+
 - Read Smart Trading enrollment for one site with `user_smart_trading(site_reference=...)`. The new `UserSmartTradingStatus` keeps activation, terms, onboarding and both availability flags separate, even when the creation timestamp is null (#359).
 
 ## 2026.12.27 - 2026-12-27

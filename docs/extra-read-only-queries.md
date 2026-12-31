@@ -32,6 +32,37 @@ The request matches Frank Energie Android 4.38.0 (318), inspected on
 2026-12-30. Response types, nullability and timestamp format have only been
 tested with synthetic data. Live provider verification is pending.
 
+## Smart Battery supported brands
+
+Call the catalogue using an authenticated SDK client:
+
+```python
+from python_frank_energie import FrankEnergie, SmartBatterySupportedBrand
+
+
+async def battery_options(client: FrankEnergie) -> list[SmartBatterySupportedBrand] | None:
+    """Discover advertised brand and connection options."""
+    return await client.smart_battery_supported_brands()
+```
+
+The operation matches the selection in Frank Energie Android 4.38.0 (318):
+`SmartBatterySupportedBrands` has no variables and requests only `brand`,
+`connectMode` and `provider`. It does not retrieve linked devices,
+start a connection, request a login URL or send a mutation.
+
+The SDK conservatively requires authentication and accepts an explicit null
+root as `None`, an empty list as `[]`, or a list of typed records with
+nonblank strings `brand`, `connect_mode` and `provider`. It preserves
+record order and different connection options for the same brand, without
+assuming a closed set of allowed values. Missing fields, malformed entries,
+null field values and unclassified GraphQL errors raise `RequestException`;
+recognized authentication and rate-limit errors and cancellation propagate.
+
+Only the request document is observed in the APK. Authentication necessity,
+response shape, field types, nullability and allowed values are not yet
+verified against the live provider; the conservative parser behavior above
+is tested with synthetic fixtures.
+
 ## Historical queries
 
 The following five selections were previously stored as commented GraphQL

@@ -4659,6 +4659,32 @@ class SmartBattery:
 
 
 @dataclass
+class SmartBatterySupportedBrand(DictLikeMixin):
+    """Describe one advertised battery brand and its connection option."""
+
+    brand: str
+    connect_mode: str
+    provider: str
+
+    @staticmethod
+    def _text(data: Mapping[str, object], key: str) -> str:
+        """Require a nonblank string without coercing or exposing provider data."""
+        value = data.get(key)
+        if not isinstance(value, str) or not value.strip():
+            raise RequestException(f"Missing or invalid {key} in SmartBatterySupportedBrands.")
+        return value
+
+    @classmethod
+    def from_dict(cls, data: Mapping[str, object]) -> SmartBatterySupportedBrand:
+        """Parse one complete catalogue entry; unknown string values stay intact."""
+        return cls(
+            brand=cls._text(data, "brand"),
+            connect_mode=cls._text(data, "connectMode"),
+            provider=cls._text(data, "provider"),
+        )
+
+
+@dataclass
 class SmartBatterySession:
     """A trading session for a smart battery."""
 
