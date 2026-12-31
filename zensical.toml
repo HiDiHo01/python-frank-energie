@@ -24,6 +24,7 @@ nav = [
     { "Additional read-only queries" = "extra-read-only-queries.md" },
   ] },
   { "Smart energy" = [
+    { "Smart Battery linking" = "smart-battery-linking.md" },
     { "Smart HVAC" = "smart-hvac.md" },
     { "Smart PV" = "smart-pv.md" },
     { "Smart PV field matrix" = "smart-pv-field-matrix.md" },

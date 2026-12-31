@@ -23,6 +23,7 @@ from aiohttp import ClientError, ClientResponseError, ClientSession
 
 from . import _graphql_transport
 from ._graphql_transport import (
+    BATTERY_CONNECTION_QUERY_OPERATIONS,
     BATTERY_SESSION_QUERY_OPERATIONS,
     EXTRA_READ_QUERY_OPERATIONS,
     FEED_IN_SESSION_QUERY_OPERATIONS,
@@ -31,6 +32,15 @@ from ._graphql_transport import (
     SMART_HVAC_QUERY_OPERATIONS,
 )
 from ._insights import period_usage_document, weighted_prices_document
+from .battery_connections import (
+    BATTERY_CONNECT_REQUEST_DEVICES_QUERY,
+    BATTERY_CONNECT_REQUESTS_QUERY,
+    START_BATTERY_CONNECTION_QUERY,
+    SmartBatteryConnectionUrls,
+    SmartBatteryConnectRequest,
+    SmartBatteryConnectRequestDevice,
+    require_connection_argument,
+)
 from .battery_session_details import (
     BATTERY_DAY_DETAILS_QUERY,
     BATTERY_PERIOD_DETAILS_QUERY,
@@ -629,8 +639,10 @@ class FrankEnergie:
 
         headers = await self._prepare_query_headers(query, extra_headers)
 
-        self._last_query = query
-        self._last_variables = query.variables
+        # Do not retain potentially sensitive linking/session identifiers in diagnostic state.
+        is_battery_connection = operation_name in BATTERY_CONNECTION_QUERY_OPERATIONS
+        self._last_query = None if is_battery_connection else query
+        self._last_variables = None if is_battery_connection else query.variables
         operation_name = query.operation_name
 
         payload: dict[str, object] = query.to_dict()
@@ -638,7 +650,7 @@ class FrankEnergie:
         _LOGGER.debug(
             "Executing GraphQL operation [%s] with variables: %s",
             operation_name,
-            list(self._last_variables.keys()) if self._last_variables else None,
+            list(query.variables.keys()) if query.variables else None,
         )
 
         self._ensure_session()
@@ -681,7 +693,10 @@ class FrankEnergie:
             raise RequestException("Invalid WeightedAveragePrices GraphQL response: expected an object")
         if operation_name in FEED_IN_SESSION_QUERY_OPERATIONS and not isinstance(response, dict):
             raise RequestException(f"Invalid {operation_name} GraphQL response: expected an object")
-        if operation_name in EXTRA_READ_QUERY_OPERATIONS | SITE_READ_OPERATIONS and not isinstance(response, dict):
+        if (
+            operation_name in EXTRA_READ_QUERY_OPERATIONS | SITE_READ_OPERATIONS | BATTERY_CONNECTION_QUERY_OPERATIONS
+            and not isinstance(response, dict)
+        ):
             raise RequestException(f"Invalid {operation_name} GraphQL response: expected an object")
         if operation_name == "MonthInsights" and not isinstance(response, dict):
             raise RequestException("Invalid MonthInsights GraphQL response: expected an object")
@@ -3302,6 +3317,35 @@ class FrankEnergie:
             frozenset({"brand", "connectMode", "provider"}),
         )
         return None if records is None else [SmartBatterySupportedBrand.from_dict(record) for record in records]
+
+    async def smart_battery_start_connecting_battery(self, provider: str) -> SmartBatteryConnectionUrls | None:
+        """Explicitly initiate provider linking once; never retry an uncertain outcome."""
+        if not self.is_authenticated:
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
+        require_connection_argument(provider, "provider")
+        query = FrankEnergieQuery(
+            START_BATTERY_CONNECTION_QUERY, "SmartBatteryStartConnectingBattery", {"provider": provider}
+        )
+        return SmartBatteryConnectionUrls.from_response(await self._query(query))
+
+    async def smart_battery_get_connect_requests(self) -> list[SmartBatteryConnectRequest] | None:
+        """Read outstanding connection requests on demand, separate from battery inventory."""
+        if not self.is_authenticated:
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
+        query = FrankEnergieQuery(BATTERY_CONNECT_REQUESTS_QUERY, "SmartBatteryGetConnectRequests", {})
+        return SmartBatteryConnectRequest.from_response(await self._query(query))
+
+    async def smart_battery_get_connect_request_devices(
+        self, session_id: str
+    ) -> list[SmartBatteryConnectRequestDevice] | None:
+        """Read candidates for the exact caller-supplied linking session."""
+        if not self.is_authenticated:
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
+        require_connection_argument(session_id, "session_id")
+        query = FrankEnergieQuery(
+            BATTERY_CONNECT_REQUEST_DEVICES_QUERY, "SmartBatteryGetConnectRequestDevices", {"sessionId": session_id}
+        )
+        return SmartBatteryConnectRequestDevice.from_response(await self._query(query))
 
     async def smart_battery_details(self, device_id: str) -> SmartBatteryDetails | None:
         """Retrieve smart battery details and summary."""

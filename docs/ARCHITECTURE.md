@@ -147,6 +147,9 @@ All operations in this table are async. Most result models come from `models.py`
 | Enode | `enode_vehicles()` | `EnodeVehicles` |
 | Smart Battery | `smart_batteries(*, site_reference=None)` | `SmartBatteries` |
 | Smart Battery | `smart_battery_supported_brands()` | `list[SmartBatterySupportedBrand] \| None` |
+| Smart Battery | `smart_battery_start_connecting_battery(provider)` | `SmartBatteryConnectionUrls \| None` |
+| Smart Battery | `smart_battery_get_connect_requests()` | `list[SmartBatteryConnectRequest] \| None` |
+| Smart Battery | `smart_battery_get_connect_request_devices(session_id)` | `list[SmartBatteryConnectRequestDevice] \| None` |
 | Smart Battery | `smart_battery_details(device_id)` | `SmartBatteryDetails \| None` |
 | Smart Battery | `smart_battery_settings(device_id)` | `SmartBatteryAdjustableSettings \| None` |
 | Smart Battery | `smart_battery_sessions(device_id, start_date, end_date)` | `SmartBatterySessions \| None` |

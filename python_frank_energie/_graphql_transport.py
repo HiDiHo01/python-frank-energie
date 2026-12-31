@@ -8,7 +8,7 @@ from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from http import HTTPStatus
 from json import JSONDecodeError
-from typing import Never
+from typing import Never, TypedDict
 
 from aiohttp import ClientError, ClientResponseError, ClientSession, ClientTimeout, ContentTypeError
 
@@ -44,12 +44,16 @@ EXTRA_READ_QUERY_OPERATIONS = frozenset(
 SITE_READ_OPERATIONS = frozenset(
     {"PeriodUsageAndCosts", "SmartBatteries", "SmartPvSystems", "EnodeChargers", "UserSmartFeedIn", "UserSmartTrading"}
 )
+BATTERY_CONNECTION_QUERY_OPERATIONS = frozenset(
+    {"SmartBatteryStartConnectingBattery", "SmartBatteryGetConnectRequests", "SmartBatteryGetConnectRequestDevices"}
+)
 BATTERY_SESSION_QUERY_OPERATIONS = frozenset({"SmartBatterySessions", "SmartBatterySession"})
 FEED_IN_SESSION_QUERY_OPERATIONS = frozenset({"SmartFeedInSessions", "SmartFeedInSession"})
 
 REDACTED_QUERY_OPERATIONS = (
     SMART_HVAC_QUERY_OPERATIONS
     | BATTERY_SESSION_QUERY_OPERATIONS
+    | BATTERY_CONNECTION_QUERY_OPERATIONS
     | EXTRA_READ_QUERY_OPERATIONS
     | SITE_READ_OPERATIONS
     | FEED_IN_SESSION_QUERY_OPERATIONS
@@ -158,6 +162,12 @@ def build_headers(authorization: str | None, extra_headers: dict[str, str] | Non
     return headers
 
 
+class _LinkRequestOptions(TypedDict, total=False):
+    """Optional transport settings for battery linking requests."""
+
+    allow_redirects: bool
+
+
 async def post_graphql(
     session: ClientSession,
     url: str,
@@ -167,7 +177,14 @@ async def post_graphql(
     operation_name: str,
 ) -> tuple[dict[str, object] | None, str | None]:
     """Post a prepared request using the borrowed session and release its response."""
-    async with session.post(url, json=payload, headers=headers, timeout=ClientTimeout(total=30)) as response:
+    # These requests may carry linking credentials or initiate provider state.
+    # Never follow an HTTP redirect or replay a POST to a different endpoint.
+    options: _LinkRequestOptions = (
+        {"allow_redirects": False} if operation_name in BATTERY_CONNECTION_QUERY_OPERATIONS else {}
+    )
+    async with session.post(url, json=payload, headers=headers, timeout=ClientTimeout(total=30), **options) as response:
+        if operation_name in BATTERY_CONNECTION_QUERY_OPERATIONS and 300 <= response.status < 400:
+            raise RequestException(f"Unexpected HTTP redirect for {operation_name}")
         response.raise_for_status()
         try:
             body: dict[str, object] | None = await response.json()
@@ -250,6 +267,7 @@ def raise_query_key_error(error: KeyError, operation_name: str) -> Never:
     if operation_name in (
         {"WeightedAveragePrices", "RenewToken", "MonthInsights", "UserSmartTrading", "SmartBatterySupportedBrands"}
         | BATTERY_SESSION_QUERY_OPERATIONS
+        | BATTERY_CONNECTION_QUERY_OPERATIONS
         | FEED_IN_SESSION_QUERY_OPERATIONS
     ):
         _LOGGER.error("Invalid API response during [%s]", operation_name)
