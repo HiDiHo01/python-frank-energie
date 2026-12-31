@@ -8,6 +8,10 @@
 
 - Read Smart Trading enrollment for one site with `user_smart_trading(site_reference=...)`. The new `UserSmartTradingStatus` keeps activation, terms, onboarding and both availability flags separate, even when the creation timestamp is null (#359).
 
+### Fixed
+
+- `smart_battery_sessions()` no longer requests `periodFrankSlim`. Frank Energie now rejects that field, which made the whole query fail and return `None`. `period_frank_slim` is kept but is now `None`; read `period_breakdown_frank_slim` instead.
+
 ## 2026.12.27 - 2026-12-27
 
 ### Added
