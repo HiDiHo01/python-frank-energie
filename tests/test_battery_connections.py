@@ -29,7 +29,7 @@ START = "smartBatteryStartConnectingBattery"
 REQUESTS = "smartBatteryConnectRequests"
 DEVICES = "smartBatteryConnectRequestDevices"
 URLS = {
-    "loginUrl": "https://example.invalid/login?marker=private-marker",
+    "loginUrl": "https://example.invalid/login?marker=private-marker%2F",
     "redirectUrl": "https://example.invalid/callback",
 }
 REQUEST = {"id": "request-private-marker", "brand": "example-brand", "error": None, "status": "future-status"}
@@ -138,6 +138,9 @@ async def test_empty_lists(method, args, root):
         "https://name:password@example.invalid",
         "https://example.invalid:bad",
         "https://example.invalid:0",
+        "https://example.invalid/%zz",
+        "https://example.invalid/%",
+        "https://example.invalid/%a",
         "https://example.invalid/white space",
         "https://example.invalid\\evil.invalid",
         "https://example.invalid/\x01",

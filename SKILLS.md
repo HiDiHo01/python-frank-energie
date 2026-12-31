@@ -397,7 +397,9 @@ zensical serve
   timeout, auth failure and redirect. Redact error messages and stored diagnostic
   variables; suppress representations of sensitive returned URLs and identifiers.
   A session-scoped document without an echoed session ID verifies request binding,
-  not provider-side account ownership. Document that distinction.
+  not provider-side account ownership. Document that distinction. URL splitting
+  alone does not validate percent escapes; test malformed escapes and preserve
+  valid encoded values unchanged. Describe only the actual validation checks.
 
 ## Address pull request feedback
 
