@@ -99,6 +99,7 @@ from .models import (
     SmartBatteryDetails,
     SmartBatterySessions,
     SmartBatterySummary,
+    SmartBatterySupportedBrand,
     SmartHvac,
     SmartHvacConnectRequest,
     SmartHvacDevice,
@@ -3277,6 +3278,30 @@ class FrankEnergie:
             raise
         except Exception as err:
             raise RequestException("Failed to parse smartBatteries inventory.") from err
+
+    async def smart_battery_supported_brands(self) -> list[SmartBatterySupportedBrand] | None:
+        """Read the advertised battery catalogue, preserving distinct connection options."""
+        if not self.is_authenticated:
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
+        query = FrankEnergieQuery(
+            """
+            query SmartBatterySupportedBrands {
+                smartBatterySupportedBrands {
+                    brand
+                    connectMode
+                    provider
+                }
+            }
+            """,
+            "SmartBatterySupportedBrands",
+            {},
+        )
+        records = optional_records(
+            await self._query(query),
+            "smartBatterySupportedBrands",
+            frozenset({"brand", "connectMode", "provider"}),
+        )
+        return None if records is None else [SmartBatterySupportedBrand.from_dict(record) for record in records]
 
     async def smart_battery_details(self, device_id: str) -> SmartBatteryDetails | None:
         """Retrieve smart battery details and summary."""

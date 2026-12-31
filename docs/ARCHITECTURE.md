@@ -146,6 +146,7 @@ All operations in this table are async. Most result models come from `models.py`
 | Enode | `enode_chargers(site_reference, start_date)` | `EnodeChargers` |
 | Enode | `enode_vehicles()` | `EnodeVehicles` |
 | Smart Battery | `smart_batteries(*, site_reference=None)` | `SmartBatteries` |
+| Smart Battery | `smart_battery_supported_brands()` | `list[SmartBatterySupportedBrand] \| None` |
 | Smart Battery | `smart_battery_details(device_id)` | `SmartBatteryDetails \| None` |
 | Smart Battery | `smart_battery_settings(device_id)` | `SmartBatteryAdjustableSettings \| None` |
 | Smart Battery | `smart_battery_sessions(device_id, start_date, end_date)` | `SmartBatterySessions \| None` |
