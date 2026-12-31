@@ -3559,7 +3559,6 @@ class FrankEnergie:
                 periodBreakdownTradingResult
                 periodEndDate
                 periodEpexResult
-                periodFrankSlim
                 periodImbalanceResult
                 periodResult
                 periodStartDate
@@ -3600,7 +3599,6 @@ class FrankEnergie:
                         periodBreakdownTradingResult
                         periodEndDate
                         periodEpexResult
-                        periodFrankSlim
                         periodImbalanceResult
                         periodResult
                         periodStartDate

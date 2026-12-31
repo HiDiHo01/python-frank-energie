@@ -354,6 +354,8 @@ async def test_exact_enhanced_period_http_selection_and_legacy_default() -> None
     legacy_http.post.assert_called_once()
     old_query = legacy_http.post.call_args.kwargs["json"]["query"]
     assert "periodTradeIndex" in old_query
+    assert "periodFrankSlim" not in old_query  # the provider rejects the whole query
+    assert "periodBreakdownFrankSlim" in old_query
     assert "periodChargedVolume" not in old_query
     assert "periodBreakdownCongestionCompensation" not in old_query
 
