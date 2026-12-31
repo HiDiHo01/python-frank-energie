@@ -29,8 +29,10 @@ async def start_linking(client: FrankEnergie, selected_provider: str) -> SmartBa
 ```
 
 The `SmartBatteryConnectionUrls` result exposes `login_url` and `redirect_url`.
-The SDK deliberately requires absolute HTTPS URLs without embedded credentials
-or malformed components. This is a conservative SDK policy, not a verified list
+The SDK deliberately requires absolute HTTPS URLs with a hostname and a valid
+port when present. It rejects embedded credentials, whitespace, control
+characters, backslashes and malformed percent escapes; these checks are not a
+complete URI validation or a trust decision. This is a conservative SDK policy, not a verified list
 of provider schemes or trusted hosts. If a provider uses another callback
 scheme, verify that contract before extending the policy. Before opening any
 returned URL, the caller must independently verify its destination against the

@@ -1,5 +1,6 @@
 """Opt-in Smart Battery linking documents and privacy-safe response models."""
 
+import re
 from dataclasses import dataclass, field
 from urllib.parse import urlsplit
 
@@ -61,6 +62,8 @@ def _https_url(record: dict[str, object], key: str) -> str:
     """Apply the SDK's conservative HTTPS-only policy; never follow the URL."""
     value = _identifier(record, key)
     if any(char.isspace() or ord(char) < 32 or ord(char) == 127 for char in value) or "\\" in value:
+        raise RequestException(f"Invalid Smart Battery connection URL {key}")
+    if re.search(r"%(?![0-9A-Fa-f]{2})", value):
         raise RequestException(f"Invalid Smart Battery connection URL {key}")
     try:
         parsed = urlsplit(value)
