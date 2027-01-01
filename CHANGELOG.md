@@ -4,6 +4,8 @@
 
 ### Added
 
+- Read one selected PV device with `smart_pv_system_details()`, including separate system/panel installation dates and the advertised edit-capability flag; preserve legacy inventory and summary contracts (#367).
+
 - Add explicit Smart Battery connection initiation and independent pending-request and session-device reads, with typed private results and no automatic redirect or replay (#363).
 
 - Read advertised Smart Battery brands, connection modes and providers with `smart_battery_supported_brands()`; keep multiple options for each brand and distinguish a successful empty catalogue from null or a failed read (#361).

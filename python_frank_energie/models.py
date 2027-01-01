@@ -5287,6 +5287,98 @@ class SmartPvSystem(DictLikeMixin):
         )
 
 
+_PV_DETAIL_FIELDS = _SMART_PV_SYSTEM_FIELDS | {"canEditPanelGroups", "installationDate"}
+
+
+def _pv_detail_timestamp(value: object, key: str) -> datetime | None:
+    """Normalize a nullable ISO date or timestamp without exposing provider text."""
+    if value is None:
+        return None
+    if not isinstance(value, str) or not value.strip():
+        raise RequestException(f"Invalid Smart PV detail {key}.")
+    try:
+        parsed = datetime.fromisoformat(value)
+        return parsed.replace(tzinfo=UTC) if parsed.utcoffset() is None else parsed.astimezone(UTC)
+    except (ValueError, OverflowError):
+        raise RequestException(f"Invalid Smart PV detail {key}.") from None
+
+
+@dataclass(repr=False)
+class SmartPvSystemDetails(DictLikeMixin):
+    """Selected PV system metadata; the default representation contains no identifiers."""
+
+    id: str
+    brand: str
+    connection_ean: str
+    created_at: datetime
+    deleted_at: datetime | None
+    display_name: str | None
+    external_reference: str
+    inverter_serial_numbers: list[str] | None
+    model: str | None
+    onboarding_status: SmartPvOnboardingStatus
+    provider: str
+    steering_status: SmartPvSteeringStatus
+    updated_at: datetime
+    panel_groups: list[SmartPvSystemPanelGroup]
+    can_edit_panel_groups: bool | None
+    installation_date: datetime | None
+
+    @classmethod
+    def from_response(cls, response: object, *, device_id: str) -> SmartPvSystemDetails | None:
+        """Parse one complete matching record or an explicitly null result."""
+        raw = optional_record(response, "smartPvSystem", _PV_DETAIL_FIELDS)
+        if raw is None:
+            return None
+        _validate_smart_pv_inventory_item(raw, set())
+        if raw["id"] != device_id:
+            raise RequestException("Smart PV detail identity does not match the requested device.")
+        can_edit = raw["canEditPanelGroups"]
+        if can_edit is not None and not isinstance(can_edit, bool):
+            raise RequestException("Invalid Smart PV detail canEditPanelGroups.")
+        created_at = _pv_detail_timestamp(raw["createdAt"], "createdAt")
+        updated_at = _pv_detail_timestamp(raw["updatedAt"], "updatedAt")
+        if created_at is None or updated_at is None:
+            raise RequestException("Missing Smart PV detail lifecycle timestamp.")
+        # The legacy enum fallback logs raw unknown values. Normalize only this
+        # private read's unrecognized statuses before invoking that parser.
+        sanitized = dict(raw)
+        for key, enum_type in (
+            ("onboardingStatus", SmartPvOnboardingStatus),
+            ("steeringStatus", SmartPvSteeringStatus),
+        ):
+            value = cast("str", raw[key])
+            if not any(member.value.lower() == value.lower() for member in enum_type):
+                sanitized[key] = "UNKNOWN"
+        try:
+            common = SmartPvSystem.from_dict(sanitized)
+        except (KeyError, TypeError, ValueError, OverflowError):
+            raise RequestException("Invalid Smart PV detail fields.") from None
+        groups = cast("list[dict[str, object]]", raw["SmartPvSystemPanelGroups"])
+        panel_groups = [
+            replace(group, installation_date=_pv_detail_timestamp(source["installationDate"], "installationDate"))
+            for group, source in zip(common.panel_groups, groups, strict=True)
+        ]
+        return cls(
+            id=common.id,
+            brand=common.brand,
+            connection_ean=common.connection_ean,
+            created_at=created_at,
+            deleted_at=_pv_detail_timestamp(raw["deletedAt"], "deletedAt"),
+            display_name=common.display_name,
+            external_reference=common.external_reference,
+            inverter_serial_numbers=None if raw["inverterSerialNumbers"] is None else common.inverter_serial_numbers,
+            model=common.model,
+            onboarding_status=common.onboarding_status,
+            provider=common.provider,
+            steering_status=common.steering_status,
+            updated_at=updated_at,
+            panel_groups=panel_groups,
+            can_edit_panel_groups=can_edit,
+            installation_date=_pv_detail_timestamp(raw["installationDate"], "installationDate"),
+        )
+
+
 @dataclass
 class SmartPvSystems:
     """Represents a collection of smart PV systems."""

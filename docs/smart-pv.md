@@ -1,10 +1,10 @@
 # Smart PV inventory and GraphQL status
 
-The asynchronous client exposes the read-only `FrankEnergie.smart_pv_systems()` and
-`FrankEnergie.smart_pv_system_summary(device_id)` methods.
+The asynchronous client exposes independent read-only inventory, selected-device detail
+and summary methods.
 
-The [Smart PV field matrix](smart-pv-field-matrix.md) documents all 27 currently
-selected fields, their typed model mappings, and the evidence boundary.
+The [Smart PV field matrix](smart-pv-field-matrix.md) documents the 27 baseline inventory/summary selections and the additional
+selected-device detail fields, their typed model mappings, and evidence boundaries.
 A read-only `__typename` check succeeded on 2026-11-11, but `__schema` was
 rejected with a GraphQL validation error. This does not establish why
 introspection failed or which unqueried fields might exist. Under
@@ -84,6 +84,45 @@ A null or non-string `connectionEAN` is invalid; `deletedAt`
 may be null but must be a valid date string when present.
 A `null` inverter-serial-number list retains its supported
 empty-list model representation.
+
+## Selected-device details: `smart_pv_system_details(device_id)`
+
+Use the explicit, authenticated `SmartPvSystem2` operation to read one chosen
+PV device. Offline APK 4.38.0 build 318 inspection on 1 January 2027 confirmed
+the exact query, required `deviceId` variable, root `smartPvSystem`, and all
+selected fields (see [#367](https://github.com/HiDiHo01/python-frank-energie/issues/367)).
+The callable returns `SmartPvSystemDetails` with the common inventory metadata,
+ordered panel groups, system-level `installation_date` and
+`can_edit_panel_groups`. The system date is separate from each panel group's
+installation date. A capability flag is not permission to change settings.
+The SDK never initiates a mutation, extra inventory/summary call, or fallback.
+
+```python
+# Select a known device ID from your site's already verified inventory.
+details = await client.smart_pv_system_details(device_id)
+if details is not None:
+    can_edit = details.can_edit_panel_groups  # True, False or None
+    installed = details.installation_date
+```
+
+Only an explicit successful null root returns `None`. Complete records must
+match the exact selected device, all selected fields must be present, and
+malformed or partial responses raise `RequestException`. Known authentication,
+rate limit, network and cancellation outcomes propagate. A matching
+service-disabled response raises `SmartFeedInNotEnabledException`; this
+classification uses the known inventory error shape with the detail root,
+not a newly observed provider response. It is not authoritative inventory
+absence. The model preserves nullable serial lists separately from empty ones,
+normalizes ISO timestamps to UTC while preserving explicit offsets, interprets
+naive/date-only values as UTC, and maps unknown status values to `UNKNOWN`
+without logging provider values. Returned details contain private identifiers;
+no raw request variables are retained for this read, and its default
+representation omits field values. Keep any explicitly accessed values private.
+
+The APK verifies request selection, not live support, scalar types, nullability,
+provider breadth or authorization. The response contract is a conservative SDK
+boundary covered by synthetic tests; the existing inventory and summary API,
+including their selections and model construction, are unchanged.
 
 ## Summary: `smart_pv_system_summary(device_id)`
 

@@ -39,6 +39,7 @@ EXTRA_READ_QUERY_OPERATIONS = frozenset(
         "TreeCertificates",
         "AppNotice",
         "SmartBatterySupportedBrands",
+        "SmartPvSystem2",
     }
 )
 SITE_READ_OPERATIONS = frozenset(
