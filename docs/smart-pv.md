@@ -96,6 +96,7 @@ ordered panel groups, system-level `installation_date` and
 `can_edit_panel_groups`. The system date is separate from each panel group's
 installation date. A capability flag is not permission to change settings.
 The SDK never initiates a mutation, extra inventory/summary call, or fallback.
+The detail request is confined to its configured endpoint; redirects fail as request errors.
 
 ```python
 # Select a known device ID from your site's already verified inventory.

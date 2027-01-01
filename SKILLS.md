@@ -803,3 +803,7 @@ variables before changing compatibility arguments for site or price calls.
   a legacy parser can log arbitrary upstream text. An APK edit-capability
   flag does not authorize requests that change settings. Use deterministic
   request and response fixtures, not live assumptions.
+- Test endpoint confinement with synthetic responses; enable DEBUG capture on
+  success and error paths before asserting private values are absent. Test
+  fractional numerics and numeric strings against the actual integer validator
+  instead of assuming coercion; retain valid null and zero.
