@@ -114,6 +114,7 @@ from .models import (
     SmartHvacConnectRequest,
     SmartHvacDevice,
     SmartHvacSummary,
+    SmartPvSystemDetails,
     SmartPvSystems,
     SmartPvSystemSummary,
     User,
@@ -352,7 +353,7 @@ def _require_device_inventory(response: object, field_name: str) -> list[dict[st
     return devices
 
 
-def _is_smart_pv_feed_in_disabled(response: object) -> bool:
+def _is_smart_pv_feed_in_disabled(response: object, *, root: str = "smartPvSystems") -> bool:
     """Recognize the observed Smart PV service-disabled GraphQL response."""
     if not isinstance(response, dict) or "data" not in response or response["data"] is not None:
         return False
@@ -363,7 +364,7 @@ def _is_smart_pv_feed_in_disabled(response: object) -> bool:
     return (
         isinstance(error, dict)
         and error.get("message") == "user-error:smart-feed-in-not-enabled"
-        and error.get("path") == ["smartPvSystems"]
+        and error.get("path") == [root]
     )
 
 
@@ -639,10 +640,10 @@ class FrankEnergie:
 
         headers = await self._prepare_query_headers(query, extra_headers)
 
-        # Do not retain potentially sensitive linking/session identifiers in diagnostic state.
-        is_battery_connection = operation_name in BATTERY_CONNECTION_QUERY_OPERATIONS
-        self._last_query = None if is_battery_connection else query
-        self._last_variables = None if is_battery_connection else query.variables
+        # Do not retain sensitive linking/session or selected PV detail identifiers in diagnostic state.
+        private_request = operation_name in BATTERY_CONNECTION_QUERY_OPERATIONS or operation_name == "SmartPvSystem2"
+        self._last_query = None if private_request else query
+        self._last_variables = None if private_request else query.variables
         operation_name = query.operation_name
 
         payload: dict[str, object] = query.to_dict()
@@ -3730,6 +3731,52 @@ class FrankEnergie:
         if _is_smart_pv_feed_in_disabled(response):
             raise SmartFeedInNotEnabledException("Smart Feed-In is not enabled; Smart PV inventory is unavailable.")
         return SmartPvSystems.from_dict(response)
+
+    async def smart_pv_system_details(self, device_id: str) -> SmartPvSystemDetails | None:
+        """Read one selected PV system on demand without inventory or summary requests."""
+        if not self.is_authenticated:
+            raise AuthRequiredException(_AUTHENTICATION_REQUIRED)
+        if not isinstance(device_id, str) or not device_id.strip() or device_id != device_id.strip():
+            raise ValueError("device_id must be a non-empty, unpadded string")
+        query = FrankEnergieQuery(
+            """
+            query SmartPvSystem2($deviceId: String!) {
+                smartPvSystem(deviceId: $deviceId) {
+                    brand
+                    canEditPanelGroups
+                    connectionEAN
+                    createdAt
+                    deletedAt
+                    displayName
+                    externalReference
+                    id
+                    installationDate
+                    inverterSerialNumbers
+                    model
+                    onboardingStatus
+                    provider
+                    steeringStatus
+                    updatedAt
+                    SmartPvSystemPanelGroups {
+                        id
+                        position
+                        azimuth
+                        tilt
+                        capacityKwp
+                        annualKwh
+                        panelCount
+                        installationDate
+                    }
+                }
+            }
+            """,
+            "SmartPvSystem2",
+            {"deviceId": device_id},
+        )
+        response = await self._query(query)
+        if _is_smart_pv_feed_in_disabled(response, root="smartPvSystem"):
+            raise SmartFeedInNotEnabledException("Smart Feed-In is not enabled; Smart PV detail is unavailable.")
+        return SmartPvSystemDetails.from_response(response, device_id=device_id)
 
     SMART_PV_SYSTEM_SUMMARY_QUERY = """
         query SmartPvSystemSummary($deviceId: String!) {

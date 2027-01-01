@@ -161,6 +161,7 @@ All operations in this table are async. Most result models come from `models.py`
 | Smart HVAC | `smart_hvac_summary(device_id)` | `SmartHvacSummary \| None` |
 | Smart HVAC | `smart_hvac_connect_requests()` | `list[SmartHvacConnectRequest]` |
 | Smart PV | `smart_pv_systems(*, site_reference=None)` | `SmartPvSystems \| None` |
+| Smart PV | `smart_pv_system_details(device_id)` | `SmartPvSystemDetails \| None` |
 | Smart PV | `smart_pv_system_summary(device_id)` | `SmartPvSystemSummary \| None` |
 | Smart Feed-In | `smart_feed_in_sessions(device_id, start_date, end_date)` | `SmartFeedInPeriod \| None` |
 | Smart Feed-In | `smart_feed_in_session_details(device_id, selected_date)` | `SmartFeedInDay \| None` |

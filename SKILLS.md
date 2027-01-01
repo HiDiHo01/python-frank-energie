@@ -789,3 +789,17 @@ variables before changing compatibility arguments for site or price calls.
 - Set `POETRY_INSTALLER_ONLY_BINARY` across the install job and use
   `poetry check --lock` during CI; avoid a redundant editable pip install
   or dependency re-resolution. A disabled legacy workflow must remain disabled.
+
+### Selected-device PV detail evidence (#367)
+
+- Match named Android operations separately from response roots: `SmartPvSystem2`
+  uses `smartPvSystem`, with only `deviceId` as its verified variable. A
+  shared inventory model does not establish a callable detail query.
+- Validate identity and selected fields before parsing; distinguish explicit
+  null, missing, invalid, false and zero. Keep system and panel-group dates
+  separate. The legacy inventory's null serial-list mapping and timestamp
+  behavior remain unchanged; normalize new detail dates without changing it.
+- Redact selected-device request diagnostics and map unknown enum values before
+  a legacy parser can log arbitrary upstream text. An APK edit-capability
+  flag does not authorize requests that change settings. Use deterministic
+  request and response fixtures, not live assumptions.

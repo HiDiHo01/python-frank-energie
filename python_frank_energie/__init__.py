@@ -46,6 +46,7 @@ from .models import (
     SmartHvacConnectRequest,
     SmartHvacDevice,
     SmartHvacSummary,
+    SmartPvSystemDetails,
     UserSmartTradingStatus,
 )
 from .weighted_average_prices import WeightedAveragePriceCategory, WeightedAveragePriceItem, WeightedAveragePrices
@@ -88,6 +89,7 @@ __all__ = [
     "SmartHvacConnectRequest",
     "SmartHvacDevice",
     "SmartHvacSummary",
+    "SmartPvSystemDetails",
     "UserSmartTradingStatus",
     "FeedInDaySummary",
     "FeedInInterval",

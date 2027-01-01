@@ -62,18 +62,39 @@ All paths are relative to `data.smartPvSystemSummary`.
 | `totalBonus` | `total_bonus` | `float \| None` | Yes | Query, model, fixture and redacted observation |
 | `totalResult` | `total_result` | `float \| None` | Yes | Query, model, expanded synthetic fixture and redacted observation |
 
-These are 14 inventory fields, 8 nested fields, and 5 summary fields
+These are the original 14 inventory fields, 8 nested fields, and 5 summary fields
 (**27 query-selected fields**). No untyped raw-response passthrough is used.
 All selected fields are required to appear in successful responses, even when
 the documented Python type accepts an explicit null. Nullability above is
 a **library contract** and is not claimed to match the remote schema.
+
+## Selected-device detail — `FrankEnergie.smart_pv_system_details(device_id)`
+
+The `SmartPvSystem2` document from Android 4.38.0 (build 318), verified offline
+1 January 2027 in [#367](https://github.com/HiDiHo01/python-frank-energie/issues/367),
+selects the same 14 system and eight nested inventory fields plus two fields
+on `data.smartPvSystem`. This is selection evidence, not confirmed provider
+response types or nullability; the following is the SDK's synthetic-tested
+model contract.
+
+| Additional field | `SmartPvSystemDetails` attribute | SDK type |
+| --- | --- | --- |
+| `canEditPanelGroups` | `can_edit_panel_groups` | `bool \| None` |
+| `installationDate` | `installation_date` | `datetime \| None` |
+
+Only the new detail result preserves null `inverterSerialNumbers` separately
+from an empty list and normalizes explicit timestamp offsets to UTC. The
+legacy inventory and summary contracts above are unchanged; panel-group
+installation dates remain independent of the system-level date.
 
 ## Verification status and unsupported assumptions
 
 - **Implemented baseline:** all 27 query-selected paths already map to typed
   Python attributes on `main`. Merged PR #246 expanded deterministic tests
   and documented those mappings; no speculative query selections were added.
-- **Verified missing provider fields:** none established by available evidence.
+- **Additional detail selection:** `canEditPanelGroups` and system-level
+  `installationDate` are verified in the APK document, but not a live response.
+  No further missing provider fields are established by available evidence.
   A new field may only be introduced after an authorized source establishes its
   exact GraphQL type, path, nullability and actual response semantics.
 - **Unverified candidates:** additional system metadata, panel-group attributes,
