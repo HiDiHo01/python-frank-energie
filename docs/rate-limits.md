@@ -37,7 +37,8 @@ errors itself: `invoices()`, `login()`, `month_summary()`, `renew_token()`,
 `validate_authentication()`, `user()`, `me()`, `UserSites()` / `user_sites()`, `user_country()`,
 `prices()`, `user_prices()`, `country_prices()`,
 `smart_hvac_status()`, `smart_hvacs()`, `smart_hvac()`,
-`smart_hvac_summary()`, `smart_hvac_connect_requests()`, `smart_pv_systems()`, `smart_pv_system_summary()`,
+`smart_hvac_summary()`, `smart_hvac_connect_requests()`, `smart_pv_systems()`,
+`smart_pv_system_details()`, `smart_pv_system_summary()`,
 `user_smart_feed_in()` and `user_smart_trading()`. Token renewal keeps authentication intact when it is
 rate limited. Methods with their own catch-all (for example
 `period_usage_and_costs()`, `month_insights()`, other `enode_*` and

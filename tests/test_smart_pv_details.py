@@ -243,7 +243,7 @@ async def test_real_transport_errors(
     )
     async with aiohttp.ClientSession() as session:
         client = FrankEnergie(session, auth_token="synthetic-token")
-        with pytest.raises(error) as raised:
+        with caplog.at_level(logging.DEBUG, logger="python_frank_energie"), pytest.raises(error) as raised:
             await client.smart_pv_system_details("pv-private-a")
         assert client._last_query is None
         assert client._last_variables is None
@@ -303,9 +303,12 @@ async def test_real_transport_invalid_response(
     )
     async with aiohttp.ClientSession() as session:
         client = FrankEnergie(session, auth_token="synthetic-token")
-        with pytest.raises(RequestException) as raised:
+        with caplog.at_level(logging.DEBUG, logger="python_frank_energie"), pytest.raises(RequestException) as raised:
             await client.smart_pv_system_details("pv-private-a")
+        assert client._last_query is None
+        assert client._last_variables is None
     assert "private-marker" not in str(raised.value)
+    assert "pv-private-a" not in caplog.text
     assert "private-marker" not in caplog.text
     aresponses.assert_plan_strictly_followed()
 
@@ -319,3 +322,46 @@ def test_shared_parser_failure_is_redacted() -> None:
     ):
         SmartPvSystemDetails.from_response(response, device_id="pv-private-a")
     assert "private-marker" not in str(raised.value)
+
+
+@pytest.mark.parametrize("status", [307, 308])
+async def test_selected_request_stays_at_configured_endpoint(
+    status: int, aresponses: ResponsesMockServer, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Never transfer the selected-device read to another endpoint."""
+    unexpected = AsyncMock(
+        return_value=aresponses.Response(
+            text=json.dumps({"data": {_ROOT: _record()}}), headers={"Content-Type": "application/json"}
+        )
+    )
+
+    async def alternate(request: Request) -> Response:
+        return await unexpected(request)
+
+    aresponses.add(
+        urlsplit(FrankEnergie.DATA_URL).netloc,
+        "/",
+        "POST",
+        aresponses.Response(status=status, headers={"Location": "https://example.invalid/"}),
+    )
+    aresponses.add("example.invalid", "/", "POST", alternate)
+    async with aiohttp.ClientSession() as session:
+        client = FrankEnergie(session, auth_token="synthetic-token")
+        with (
+            caplog.at_level(logging.DEBUG, logger="python_frank_energie"),
+            pytest.raises(RequestException, match="Unexpected HTTP redirect"),
+        ):
+            await client.smart_pv_system_details("pv-private-a")
+        assert client._last_query is None
+        assert client._last_variables is None
+    unexpected.assert_not_awaited()
+    assert "pv-private-a" not in caplog.text
+
+
+@pytest.mark.parametrize("field", ["position", "azimuth", "tilt", "annualKwh", "panelCount"])
+@pytest.mark.parametrize("value", [1.5, "1.5"])
+def test_fractional_integer_panel_fields_are_rejected(field: str, value: float | str) -> None:
+    """Never truncate a fraction into valid integral panel metadata."""
+    response = {"data": {_ROOT: {**_record(), "SmartPvSystemPanelGroups": [{**_panel(), field: value}]}}}
+    with pytest.raises(RequestException, match=field):
+        SmartPvSystemDetails.from_response(response, device_id="pv-private-a")

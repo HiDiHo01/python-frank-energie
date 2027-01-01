@@ -163,8 +163,8 @@ def build_headers(authorization: str | None, extra_headers: dict[str, str] | Non
     return headers
 
 
-class _LinkRequestOptions(TypedDict, total=False):
-    """Optional transport settings for battery linking requests."""
+class _EndpointRequestOptions(TypedDict, total=False):
+    """Optional transport settings for endpoint-bound requests."""
 
     allow_redirects: bool
 
@@ -178,13 +178,11 @@ async def post_graphql(
     operation_name: str,
 ) -> tuple[dict[str, object] | None, str | None]:
     """Post a prepared request using the borrowed session and release its response."""
-    # These requests may carry linking credentials or initiate provider state.
-    # Never follow an HTTP redirect or replay a POST to a different endpoint.
-    options: _LinkRequestOptions = (
-        {"allow_redirects": False} if operation_name in BATTERY_CONNECTION_QUERY_OPERATIONS else {}
-    )
+    # Keep explicit linking and selected-device requests at their configured endpoint.
+    endpoint_bound = operation_name in BATTERY_CONNECTION_QUERY_OPERATIONS or operation_name == "SmartPvSystem2"
+    options: _EndpointRequestOptions = {"allow_redirects": False} if endpoint_bound else {}
     async with session.post(url, json=payload, headers=headers, timeout=ClientTimeout(total=30), **options) as response:
-        if operation_name in BATTERY_CONNECTION_QUERY_OPERATIONS and 300 <= response.status < 400:
+        if endpoint_bound and 300 <= response.status < 400:
             raise RequestException(f"Unexpected HTTP redirect for {operation_name}")
         response.raise_for_status()
         try:
